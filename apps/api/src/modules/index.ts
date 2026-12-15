@@ -1,0 +1,33 @@
+import type { RouteDef } from "../http/registry.js";
+import { authRoutes } from "./auth/routes.js";
+import { platformRoutes } from "./platform/routes.js";
+import { schoolRoutes } from "./school/routes.js";
+import { rolesRoutes } from "./roles/routes.js";
+import { academicsRoutes } from "./academics/routes.js";
+import { studentsRoutes } from "./students/routes.js";
+import { attendanceRoutes } from "./attendance/routes.js";
+import { gradesRoutes } from "./grades/routes.js";
+import { financeRoutes } from "./finance/routes.js";
+import { portalRoutes } from "./portal/routes.js";
+import { reportingRoutes } from "./reporting/routes.js";
+import { auditRoutes } from "./audit/routes.js";
+import { messagingRoutes } from "./messaging/routes.js";
+import { healthRoutes } from "./health/routes.js";
+
+/** The single route registry; checked by T12 (every route declares feature and permission). */
+export const ROUTES: RouteDef[] = [
+  ...healthRoutes,
+  ...authRoutes,
+  ...platformRoutes,
+  ...schoolRoutes,
+  ...rolesRoutes,
+  ...academicsRoutes,
+  ...studentsRoutes,
+  ...attendanceRoutes,
+  ...gradesRoutes,
+  ...financeRoutes,
+  ...portalRoutes,
+  ...reportingRoutes,
+  ...auditRoutes,
+  ...messagingRoutes,
+];

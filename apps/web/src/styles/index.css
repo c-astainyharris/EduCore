@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-surface-page text-ink font-sans text-[15px] leading-6;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-action ring-offset-2 ring-offset-white;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply text-ink;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-surface-line bg-surface shadow-card;
+  }
+  .input {
+    @apply block w-full rounded-lg border border-surface-strong bg-white px-3 py-2.5 text-[15px] text-ink placeholder:text-ink-faint
+      transition-colors focus:border-action focus:outline-none focus:ring-2 focus:ring-action/30 disabled:bg-surface-muted;
+  }
+  .input-error {
+    @apply border-danger focus:border-danger focus:ring-danger/30;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+  .hint {
+    @apply mt-1 text-sm text-ink-soft;
+  }
+  .table-head {
+    @apply bg-surface-muted text-left text-xs font-semibold uppercase tracking-wide text-ink-soft;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "@educore/config/tsconfig.node-app.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "${configDir}", "types": ["node"] },
+  "include": ["${configDir}/src/**/*.ts", "${configDir}/test/**/*.ts"]
+}

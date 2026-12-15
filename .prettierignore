@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+packages/db/src/generated
+prisma/migrations
+playwright-report
+test-results
+*.md

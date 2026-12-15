@@ -1,0 +1,262 @@
+// Parent page and student page (release 1, spec 13.6). Read-only, released results only.
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ChevronRight } from "lucide-react";
+import type { Currency } from "@educore/shared";
+import { t } from "@/words";
+import { api } from "@/services/api";
+import { useSession } from "@/services/session";
+import { PageHeader } from "@/components/ui/page";
+import { Card, CardBody } from "@/components/ui/card";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { StatusBadge } from "@/components/ui/badge";
+import { Tabs } from "@/components/ui/tabs";
+import { Money } from "@/components/ui/money";
+import { DataTable } from "@/components/ui/table";
+
+interface Child {
+  id: string;
+  firstName: string;
+  lastName: string;
+  classLabel: string | null;
+  todayAttendance: string | null;
+  owed: Record<Currency, number> | null;
+}
+
+export function PortalHomePage() {
+  const { me } = useSession();
+  const q = useQuery({
+    queryKey: ["portal-students"],
+    queryFn: () => api.get<{ data: Child[] }>("/portal/students"),
+  });
+  const isParent = me?.portalRole === "parent";
+  return (
+    <>
+      <PageHeader
+        title={isParent ? t("portal.myChildren") : t("portal.myPage")}
+        help={t(isParent ? "help.children" : "help.myPage")}
+      />
+      {q.isLoading ? (
+        <Skeleton className="h-40" />
+      ) : q.error ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : q.data!.data.length === 0 ? (
+        <Card>
+          <EmptyState title={t("empty.children")} />
+        </Card>
+      ) : (
+        <ul className="space-y-3">
+          {q.data!.data.map((c) => (
+            <li key={c.id}>
+              <Link
+                to={`/p/students/${c.id}`}
+                className="card flex items-center gap-4 p-5 hover:border-brand"
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-50 text-lg font-bold text-brand">
+                  {c.firstName[0]}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-lg font-semibold">
+                    {c.firstName} {c.lastName}
+                  </span>
+                  <span className="block text-sm text-ink-soft">{c.classLabel ?? "—"}</span>
+                  <span className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                    <span className="flex items-center gap-1">
+                      {t("portal.today")}:{" "}
+                      {c.todayAttendance ? (
+                        <StatusBadge status={c.todayAttendance} />
+                      ) : (
+                        <span className="text-ink-faint">{t("portal.noRollYet")}</span>
+                      )}
+                    </span>
+                    {c.owed ? (
+                      <span>
+                        {t("money.owed")}:{" "}
+                        <Money amountMinor={c.owed.USD} currency="USD" className="font-semibold" /> ·{" "}
+                        <Money amountMinor={c.owed.LRD} currency="LRD" className="font-semibold" />
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+                <ChevronRight className="h-5 w-5 text-ink-faint" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+type Tab = "attendance" | "results" | "fees";
+
+export function PortalStudentPage() {
+  const { id = "" } = useParams();
+  const { me, feature } = useSession();
+  const [tab, setTab] = useState<Tab>("attendance");
+  const kids = useQuery({
+    queryKey: ["portal-students"],
+    queryFn: () => api.get<{ data: Child[] }>("/portal/students"),
+  });
+  const child = kids.data?.data.find((c) => c.id === id);
+  const showFees = !!child?.owed;
+  const tabs: { key: Tab; label: string }[] = [];
+  if (feature("attendance")) tabs.push({ key: "attendance", label: t("nav.attendance") });
+  if (feature("grades")) tabs.push({ key: "results", label: t("nav.results") });
+  if (showFees) tabs.push({ key: "fees", label: t("nav.fees") });
+  const active = tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key;
+  return (
+    <>
+      <PageHeader
+        back={
+          me?.portalRole === "parent" ? (
+            <Link
+              to="/p"
+              className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-action hover:underline"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              {t("portal.myChildren")}
+            </Link>
+          ) : null
+        }
+        title={child ? `${child.firstName} ${child.lastName}` : <Skeleton className="h-8 w-48" />}
+        help={child?.classLabel ?? undefined}
+      />
+      {active ? (
+        <Tabs tabs={tabs} value={active} onChange={setTab}>
+          {active === "attendance" ? <PortalAttendance id={id} /> : null}
+          {active === "results" ? <PortalResults id={id} /> : null}
+          {active === "fees" ? <PortalFees id={id} /> : null}
+        </Tabs>
+      ) : (
+        <Card>
+          <EmptyState title={t("portal.nothingShared")} />
+        </Card>
+      )}
+    </>
+  );
+}
+
+function PortalAttendance({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["portal-att", id],
+    queryFn: () => api.get<{ data: { date: string; status: string }[] }>(`/portal/students/${id}/attendance`),
+  });
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  if (!q.data!.data.length)
+    return (
+      <Card>
+        <EmptyState title={t("empty.attendance")} />
+      </Card>
+    );
+  return (
+    <Card>
+      <ul className="divide-y divide-surface-line">
+        {q.data!.data.map((r) => (
+          <li key={r.date} className="flex items-center justify-between px-5 py-3">
+            <span>{r.date}</span>
+            <StatusBadge status={r.status} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function PortalResults({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["portal-results", id],
+    queryFn: () =>
+      api.get<{ data: { subject: string; period: string; display: number | null; grade: string | null }[] }>(
+        `/portal/students/${id}/results`,
+      ),
+  });
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  if (!q.data!.data.length)
+    return (
+      <Card>
+        <EmptyState title={t("portal.noResultsYet")} />
+      </Card>
+    );
+  return (
+    <Card>
+      <DataTable
+        rows={q.data!.data}
+        rowKey={(r) => r.subject + r.period}
+        mobileTitle={(r) => r.subject}
+        columns={[
+          {
+            key: "s",
+            header: t("grades.subject"),
+            cell: (r) => <span className="font-semibold">{r.subject}</span>,
+            hideOnMobile: true,
+          },
+          { key: "p", header: t("grades.period"), cell: (r) => r.period },
+          {
+            key: "d",
+            header: t("portal.result"),
+            cell: (r) => <span className="font-semibold tabular-nums">{r.display ?? r.grade ?? "—"}</span>,
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function PortalFees({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["portal-fees", id],
+    queryFn: () =>
+      api.get<{
+        owed: Record<Currency, number>;
+        bills: {
+          number: string;
+          currency: Currency;
+          totalMinor: number;
+          balanceMinor: number;
+          dueOn: string;
+          status: string;
+        }[];
+        payments: { currency: Currency; amountMinor: number; receivedOn: string; status: string }[];
+      }>(`/portal/students/${id}/statement`),
+  });
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  const s = q.data!;
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardBody className="grid grid-cols-2 gap-4">
+          {(["USD", "LRD"] as const).map((c) => (
+            <div key={c}>
+              <div className="text-sm text-ink-soft">
+                {t("money.owed")} · {c}
+              </div>
+              <Money amountMinor={s.owed[c]} currency={c} className="text-xl font-bold" />
+            </div>
+          ))}
+        </CardBody>
+      </Card>
+      <Card>
+        {s.payments.length === 0 ? (
+          <EmptyState title={t("money.noPayments")} />
+        ) : (
+          <ul className="divide-y divide-surface-line">
+            {s.payments.map((p, i) => (
+              <li key={i} className="flex items-center justify-between px-5 py-3">
+                <span>{p.receivedOn}</span>
+                <span className="flex items-center gap-2">
+                  <Money amountMinor={p.amountMinor} currency={p.currency} className="font-semibold" />
+                  <StatusBadge status={p.status} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

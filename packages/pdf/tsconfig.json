@@ -1,0 +1,6 @@
+{
+  "extends": "@educore/config/tsconfig.package.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "${configDir}" },
+  "include": ["${configDir}/src/**/*.ts"],
+  "exclude": ["${configDir}/dist"]
+}

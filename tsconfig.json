@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true },
+  "include": ["scripts/**/*.ts", "prisma/**/*.ts", "prisma.config.ts", "tests/e2e/**/*.ts"]
+}

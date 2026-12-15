@@ -1,0 +1,29 @@
+# Local database for development: PostgreSQL 16.
+# Start: pnpm db:up      Stop: pnpm db:down      Wipe data: docker compose -f docker/compose.yml down -v
+# Kept in its own folder so Docker does not read the app's .env file.
+# PostgreSQL listens on host port 5433 so it does not clash with a PostgreSQL already installed on 5432.
+# The database roles (educore_owner, educore_app, educore_readonly) are created by `pnpm db:setup`.
+# File storage (S3) is not used by release-1 code yet, so no storage service is started here.
+name: educore
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      TZ: UTC
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

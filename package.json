@@ -1,0 +1,76 @@
+{
+  "name": "educore-liberia",
+  "private": true,
+  "version": "0.1.0",
+  "description": "EduCore Liberia school management platform (release 1 scaffold, spec v4.2)",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12 <25",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "build:packages": "pnpm db:generate && pnpm -r --filter \"./packages/**\" build",
+    "build": "pnpm -r build",
+    "dev": "pnpm build:packages && pnpm -r --parallel --filter \"./apps/**\" dev",
+    "dev:web": "pnpm --filter @educore/web dev",
+    "dev:api": "pnpm --filter @educore/api dev",
+    "dev:worker": "pnpm --filter @educore/worker dev",
+    "start:api": "pnpm --filter @educore/api start",
+    "start:worker": "pnpm --filter @educore/worker start",
+    "typecheck": "pnpm build:packages && pnpm -r typecheck && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:words": "tsx --conditions=development scripts/check-words.ts",
+    "test": "pnpm build:packages && pnpm -r test",
+    "test:unit": "pnpm -r --filter \"./packages/**\" test",
+    "test:api": "pnpm --filter @educore/api test",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
+    "db:up": "docker compose -f docker/compose.yml up -d",
+    "db:down": "docker compose -f docker/compose.yml down",
+    "db:init": "pnpm db:setup && pnpm db:migrate && pnpm db:seed",
+    "db:setup": "tsx scripts/db-setup.ts",
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:migrate:prisma": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:generate": "prisma generate",
+    "db:schema:sync": "tsx scripts/generate-prisma-schema.ts",
+    "db:seed": "tsx --conditions=development prisma/seed/index.ts",
+    "db:reset": "tsx scripts/db-reset.ts",
+    "dev:code": "tsx scripts/dev-code.ts",
+    "verify": "pnpm lint && pnpm check:words && pnpm typecheck && pnpm test && pnpm build",
+    "docs:routes": "tsx --conditions=development scripts/list-routes.ts"
+  },
+  "devDependencies": {
+    "@educore/calc": "workspace:*",
+    "@educore/db": "workspace:*",
+    "@educore/shared": "workspace:*",
+    "@eslint/js": "9.39.4",
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "argon2": "0.45.3",
+    "dotenv": "17.4.2",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "17.15.0",
+    "pg": "8.23.1",
+    "prettier": "3.10.3",
+    "prisma": "7.10.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "argon2",
+      "esbuild",
+      "prisma",
+      "@prisma/engines"
+    ],
+    "overrides": {
+      "@types/react": "18.3.28"
+    }
+  }
+}

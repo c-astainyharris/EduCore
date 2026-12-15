@@ -1,0 +1,16 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm settings (kept here instead of .npmrc).
+saveExact: true
+strictPeerDependencies: false
+# Do not pull in optional peers such as Prisma Studio's React 19 types.
+autoInstallPeers: false
+
+# Slow or unstable internet: fewer downloads at once, longer waits, more retries.
+networkConcurrency: 4
+fetchRetries: 6
+fetchRetryMintimeout: 20000
+fetchRetryMaxtimeout: 120000
+fetchTimeout: 300000

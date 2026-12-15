@@ -1,0 +1,1 @@
+{ "extends": "@educore/config/tsconfig.node-app.json" }

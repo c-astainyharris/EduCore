@@ -1,0 +1,4 @@
+{
+  "extends": "@educore/config/tsconfig.package.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": false }
+}

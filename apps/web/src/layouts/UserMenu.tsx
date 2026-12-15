@@ -1,0 +1,74 @@
+import * as M from "@radix-ui/react-dropdown-menu";
+import { ChevronDown, LogOut, Repeat } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { t } from "@/words";
+import { useSession } from "@/services/session";
+import { useSignOutGuard } from "@/offline/useSignOutGuard";
+
+export function UserMenu() {
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const { requestSignOut, guard } = useSignOutGuard();
+  if (!me) return null;
+  const initials = me.user.fullName
+    .split(" ")
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("");
+  return (
+    <>
+      <M.Root>
+        <M.Trigger
+          className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-muted"
+          aria-label={t("nav.myProfile")}
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white">
+            {initials}
+          </span>
+          <span className="hidden text-left text-sm leading-tight sm:block">
+            <span className="block font-semibold">{me.user.fullName}</span>
+            <span className="block text-ink-soft">{me.roles.map((r) => roleWord(r)).join(", ")}</span>
+          </span>
+          <ChevronDown className="h-4 w-4 text-ink-soft" aria-hidden />
+        </M.Trigger>
+        <M.Portal>
+          <M.Content
+            align="end"
+            sideOffset={6}
+            className="z-50 min-w-[220px] rounded-lg border border-surface-line bg-white p-1 shadow-pop"
+          >
+            {me.schools.length > 1 ? (
+              <M.Item
+                onSelect={() => navigate("/choose-school")}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-muted"
+              >
+                <Repeat className="h-4 w-4" aria-hidden />
+                {t("nav.switchSchool")}
+              </M.Item>
+            ) : null}
+            <M.Item
+              onSelect={requestSignOut}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-danger outline-none data-[highlighted]:bg-danger-soft"
+            >
+              <LogOut className="h-4 w-4" aria-hidden />
+              {t("auth.signOut")}
+            </M.Item>
+          </M.Content>
+        </M.Portal>
+      </M.Root>
+      {guard}
+    </>
+  );
+}
+
+const ROLE_WORD: Record<string, Parameters<typeof t>[0]> = {
+  owner: "role.owner",
+  principal: "role.principal",
+  vice_principal: "role.vicePrincipal",
+  registrar: "role.registrar",
+  finance_officer: "role.financeOfficer",
+  teacher: "role.teacher",
+  parent: "role.parent",
+  student: "role.student",
+};
+export const roleWord = (code: string) => (ROLE_WORD[code] ? t(ROLE_WORD[code]!) : code);

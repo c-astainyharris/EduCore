@@ -1,0 +1,6 @@
+{
+  "extends": "../config/tsconfig.package.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "${configDir}", "noUncheckedIndexedAccess": false },
+  "include": ["${configDir}/src/**/*.ts"],
+  "exclude": ["${configDir}/dist"]
+}
