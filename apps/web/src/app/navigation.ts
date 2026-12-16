@@ -2,6 +2,7 @@
 // permissions AND the school's feature is usable. The server still checks every request.
 import type { LucideIcon } from "lucide-react";
 import {
+  Rocket,
   TrendingUp,
   MessageSquareText,
   BadgeCheck,
@@ -180,6 +181,7 @@ export const SCHOOL_NAV: NavGroup[] = [
     items: [
       { word: "nav.academicYears", to: "/setup/years", icon: CalendarRange, anyOf: ["academic.setup"] },
       { word: "nav.levelsClasses", to: "/setup/levels", icon: Layers, anyOf: ["academic.setup"] },
+      { word: "nav.yearStart", to: "/setup/year-start", icon: Rocket, anyOf: ["enrollment.manage"] },
       { word: "nav.subjects", to: "/setup/subjects", icon: BookOpen, anyOf: ["academic.setup"] },
       { word: "nav.staffRoles", to: "/staff", icon: UserCog, anyOf: ["user.manage"] },
       { word: "nav.settings", to: "/settings", icon: Settings, anyOf: ["school.settings.manage"] },

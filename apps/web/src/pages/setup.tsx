@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AddClassDialog, AddSubjectDialog, SubjectRowActions } from "./setupClasses";
 import { PromotionRulesButton } from "./promotions";
+import { AddYearButton } from "./newYear";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Plus } from "lucide-react";
 import { STAGES, type Stage } from "@educore/shared";
@@ -28,6 +29,7 @@ export interface Level {
     id: string;
     name: string;
     isGraduating: boolean;
+    nextClassId?: string | null;
     sections: { id: string; name: string; label: string }[];
   }[];
 }
@@ -37,6 +39,7 @@ export interface Year {
   startsOn: string;
   endsOn: string;
   status: string;
+  daysOff?: { date: string; label: string }[];
   semesters: {
     id: string;
     name: string;
@@ -79,9 +82,14 @@ const day = (v: string) => v.slice(0, 10);
 
 export function YearsPage() {
   const q = useYears();
+  const { can } = useSession();
   return (
     <>
-      <PageHeader title={t("nav.academicYears")} help={t("help.academicYears")} />
+      <PageHeader
+        title={t("nav.academicYears")}
+        help={t("help.academicYears")}
+        action={can("academic.setup") ? <AddYearButton /> : null}
+      />
       {q.isLoading ? (
         <Skeleton className="h-64" />
       ) : q.error ? (

@@ -309,6 +309,46 @@ export const attendanceStudentQuery = z
   .object({ studentId: uuid, from: isoDate.optional(), to: isoDate.optional(), format: reportFormat })
   .strict();
 
+/** SCH-02: a school year with its semesters, marking periods, exam weeks and days off. */
+const periodInput = z
+  .object({ name: z.string().trim().min(2).max(40), startsOn: isoDate, endsOn: isoDate })
+  .strict();
+export const academicYearCreateSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .regex(/^\d{4}\/\d{4}$/, "Use the form 2027/2028"),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    semesters: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(2).max(40),
+            startsOn: isoDate,
+            endsOn: isoDate,
+            examStartsOn: isoDate.optional(),
+            examEndsOn: isoDate.optional(),
+            periods: z.array(periodInput).min(1).max(3),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(4),
+    daysOff: z
+      .array(z.object({ date: isoDate, label: z.string().trim().min(2).max(60) }).strict())
+      .max(60)
+      .default([]),
+  })
+  .strict();
+export type AcademicYearCreate = z.infer<typeof academicYearCreateSchema>;
+
+/** STU-14: move students into the new school year; optional section per class. */
+export const yearStartSchema = z
+  .object({ toYearId: uuid, sections: z.record(uuid, uuid).default({}) })
+  .strict();
+
 /** STF-04 */
 export const schoolRoleSchema = z
   .object({

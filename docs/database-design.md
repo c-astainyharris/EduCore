@@ -12,6 +12,7 @@ PostgreSQL 16. One database, one schema (`public`) for school data plus `pgboss`
 | `20261215000001_account_codes` | One-time staff set-up and reset codes (`account_codes`), hashed, no RLS (like `sessions`: used before sign-in), never deletable by the app role. |
 | `20261216000001_comment_one_per_term` | Unique index on `comments (student_id, scope, scope_id, kind)`: one teacher remark per student per period and one principal remark per semester (RES-09). Index only; no data changed. |
 | `20261216000002_summer_school` | New table `summer_school_results` (one mark per student, year and subject; 0–100), forced RLS like every school table, no delete for the app role. New table only. |
+| `20261216000003_year_starts` | New table `year_starts` (one row per year start run: years, chosen sections, counts, skipped students), one running run per pair of years, forced RLS, no delete for the app role. New table only. |
 
 Rules for new migrations:
 - Add a new folder with a later timestamp; never edit an applied migration (the runner stores a SHA-256 checksum and refuses a changed file).

@@ -162,8 +162,18 @@ function ClassActions({ cls }: { cls: Cls }) {
   const [archive, setArchive] = useState(false);
   const [name, setName] = useState(cls.name);
   const [graduating, setGraduating] = useState(cls.isGraduating);
+  const levels = useLevels();
+  const allClasses = (levels.data?.data ?? []).flatMap((l) =>
+    l.classes.map((c) => ({ ...c, level: l.name })),
+  );
+  const [nextClassId, setNextClassId] = useState<string>(cls.nextClassId ?? "");
   const save = useMutation({
-    mutationFn: () => api.patch(`/classes/${cls.id}`, { name, isGraduating: graduating }),
+    mutationFn: () =>
+      api.patch(`/classes/${cls.id}`, {
+        name,
+        isGraduating: graduating,
+        nextClassId: graduating ? null : nextClassId || null,
+      }),
     onSuccess: async () => {
       toast("success", t("toast.saved"));
       await qc.invalidateQueries({ queryKey: ["levels"] });
@@ -230,6 +240,22 @@ function ClassActions({ cls }: { cls: Cls }) {
               <span className="block text-sm text-ink-soft">{t("setup.lastClassHint")}</span>
             </span>
           </label>
+          {!graduating ? (
+            <Field label={t("setup.nextClass")} hint={t("setup.nextClassHint")}>
+              {(p) => (
+                <Select {...p} value={nextClassId} onChange={(e) => setNextClassId(e.target.value)}>
+                  <option value="">{t("setup.nobody")}</option>
+                  {allClasses
+                    .filter((c) => c.id !== cls.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.level})
+                      </option>
+                    ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
         </div>
       </Dialog>
       <ConfirmDialog

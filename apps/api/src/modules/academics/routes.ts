@@ -5,6 +5,7 @@ import { STAGE_DEFAULTS, STAGES, uuidv7 } from "@educore/shared";
 import { audit } from "../../audit/audit.js";
 import { planned, route, type RouteDef } from "../../http/registry.js";
 import { setupRoutes } from "./setup.js";
+import { yearRoutes } from "./years.js";
 
 const levelCreate = z
   .object({
@@ -16,6 +17,7 @@ const levelCreate = z
 
 export const academicsRoutes: RouteDef[] = [
   ...setupRoutes,
+  ...yearRoutes,
   route({
     method: "get",
     path: "/academic-years",
@@ -26,6 +28,7 @@ export const academicsRoutes: RouteDef[] = [
       const years = await ctx.tx.academicYears.findMany({ orderBy: { starts_on: "desc" } });
       const sems = await ctx.tx.semesters.findMany({ orderBy: { sequence: "asc" } });
       const periods = await ctx.tx.markingPeriods.findMany({ orderBy: [{ starts_on: "asc" }] });
+      const daysOff = await ctx.tx.calendarDaysOff.findMany({ orderBy: { date: "asc" } });
       return {
         body: {
           data: years.map((y) => ({
@@ -34,6 +37,9 @@ export const academicsRoutes: RouteDef[] = [
             startsOn: y.starts_on,
             endsOn: y.ends_on,
             status: y.status,
+            daysOff: daysOff
+              .filter((d) => d.year_id === y.id)
+              .map((d) => ({ date: d.date.toISOString().slice(0, 10), label: d.label })),
             semesters: sems
               .filter((s) => s.year_id === y.id)
               .map((s) => ({
@@ -42,6 +48,8 @@ export const academicsRoutes: RouteDef[] = [
                 sequence: s.sequence,
                 startsOn: s.starts_on,
                 endsOn: s.ends_on,
+                examStartsOn: s.exam_starts_on,
+                examEndsOn: s.exam_ends_on,
                 periods: periods
                   .filter((p) => p.semester_id === s.id)
                   .map((p) => ({
@@ -94,6 +102,7 @@ export const academicsRoutes: RouteDef[] = [
                   id: c.id,
                   name: c.name,
                   isGraduating: c.is_graduating,
+                  nextClassId: c.next_class_id,
                   sections: secs.map((s) => ({
                     id: s.id,
                     name: s.name,
@@ -145,7 +154,7 @@ export const academicsRoutes: RouteDef[] = [
       return { body: { data: rows.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })) } };
     },
   }),
-  ...["/academic-years", "/semesters", "/marking-periods", "/days-off"].flatMap((p) => [
+  ...["/semesters", "/marking-periods", "/days-off"].flatMap((p) => [
     planned("post", p, "core", "academic.setup", `Create (${p.slice(1)})`),
   ]),
   planned("post", "/marking-periods/:id/lock", "grades", "grading.setup", "Lock a marking period (SCH-07)"),

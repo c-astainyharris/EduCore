@@ -1,6 +1,6 @@
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 121 routes are built; 62 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 59 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -61,11 +61,11 @@ Generated from the route registry by `pnpm docs:routes`. 121 routes are built; 6
 | PUT | `/classes/:id/subjects` | core | academic.setup | yes | Set the subjects a class takes and their order; a subject with gradesheets this year cannot be removed (SCH-04) |
 | GET | `/sections/:id/teachers` | core | any of: academic.setup, user.manage | yes | Who teaches each subject of a section this year, its class teacher, and who can be chosen (SCH-06) |
 | PUT | `/sections/:id/teachers` | core | academic.setup | yes | Set the class teacher and the teacher of each subject of a section this year; only subjects the class takes (SCH-06, D61) |
+| POST | `/academic-years` | core | academic.setup | yes | Add a school year with semesters, periods, exam weeks and days off; it starts as planned (SCH-02) |
 | GET | `/academic-years` | core | any of: academic.setup, dashboard.read | yes | School years with semesters, periods and days off (SCH-02) |
 | GET | `/levels` | core | any of: academic.setup, student.read, dashboard.read | yes | Levels with their classes and sections (SCH-03) |
 | POST | `/levels` | core | academic.setup | yes | Add a level in one of the five stages; grading kind defaults by stage (8.1) |
 | GET | `/subjects` | core | any of: academic.setup, dashboard.read | yes | Subjects and skill areas |
-| POST | `/academic-years` | core | academic.setup | planned | Create (academic-years) |
 | POST | `/semesters` | core | academic.setup | planned | Create (semesters) |
 | POST | `/marking-periods` | core | academic.setup | planned | Create (marking-periods) |
 | POST | `/days-off` | core | academic.setup | planned | Create (days-off) |
@@ -81,6 +81,11 @@ Generated from the route registry by `pnpm docs:routes`. 121 routes are built; 6
 | POST | `/students/:id/enrollments` | core | enrollment.manage | yes | Put a student in a class this year; brings back a student who left, same record and number (STU-10, STU-12) |
 | POST | `/enrollments/:id/move` | core | enrollment.manage | yes | Move to another section; history kept, another class needs a reason (STU-10, D56) |
 | POST | `/enrollments/:id/end` | core | enrollment.manage | yes | The student leaves: transfer out, withdraw, graduate or died; records kept (STU-11) |
+| GET | `/year-starts/preview` | core | enrollment.manage | yes | Before the year start: each class, where its students go, and who is still waiting for a decision (STU-14) |
+| POST | `/year-starts` | core | enrollment.manage | yes | Start moving students into the new school year; does the first batch of 200 (STU-14, D64) |
+| POST | `/year-starts/:id/continue` | core | enrollment.manage | yes | Do the next batch of 200; safe to repeat after an interruption (STU-14) |
+| GET | `/year-starts/:id` | core | enrollment.manage | yes | Progress of a year start (STU-14) |
+| POST | `/academic-years/:id/make-current` | core | enrollment.manage | yes | Make the new year current and close the old one; only after a finished year start (9.4) |
 | GET | `/students` | core | student.read | yes | Search students by name, student number or parent phone (STU-06) |
 | GET | `/students/:id` | core | student.read | yes | One student; teachers see own sections only, Finance Officer billing fields only (STU-05) |
 | POST | `/admissions` | core | admission.manage | yes | Start an application for a new student (STU-01) |
@@ -92,8 +97,6 @@ Generated from the route registry by `pnpm docs:routes`. 121 routes are built; 6
 | POST | `/admissions/:id/reject` | core | admission.manage | planned | Reject with a reason (STU-02) |
 | GET | `/students/:id/duplicates` | core | student.write | planned | Likely duplicates (STU-03) |
 | POST | `/students/:id/documents` | core | student.write | planned | Upload a document, PDF or JPEG up to 5 MB (STU-05) |
-| POST | `/rollovers` | core | enrollment.manage | planned | Start the new school year (STU-14) |
-| GET | `/rollovers/:id` | core | enrollment.manage | planned | Year start progress |
 | GET | `/imports/template` | core | import.run | planned | Download the XLSX import template (9.5) |
 | POST | `/imports` | core | import.run | planned | Upload a student list (STU-15) |
 | GET | `/imports/:id` | core | import.run | planned | Import preview with row errors (STU-15) |

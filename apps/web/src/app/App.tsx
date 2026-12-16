@@ -19,6 +19,7 @@ import { OverviewPage } from "@/pages/Overview";
 import { AdmissionPage, StudentProfilePage, StudentsPage } from "@/pages/students";
 import { LevelsPage, SubjectsPage, YearsPage } from "@/pages/setup";
 import { ClassSetupPage } from "@/pages/setupClasses";
+import { YearStartPage } from "@/pages/newYear";
 import { AttendancePage } from "@/pages/attendance";
 import { AttendanceReportsPage } from "@/pages/attendanceReports";
 import { GradesheetPage, GradesheetsPage } from "@/pages/gradesheets";
@@ -257,6 +258,14 @@ export function AppRoutes() {
         <Route path="reports" element={<ReportsPage />} />
         <Route path="setup/years" element={<YearsPage />} />
         <Route path="setup/levels" element={<LevelsPage />} />
+        <Route
+          path="setup/year-start"
+          element={
+            <Need perm="enrollment.manage">
+              <YearStartPage />
+            </Need>
+          }
+        />
         <Route
           path="setup/classes/:id"
           element={
