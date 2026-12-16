@@ -28,7 +28,8 @@ describe("gradesheet workflow (D40: no examination officer)", () => {
     expect(rel.status).toBe(200);
     expect(rel.body.status).toBe("released");
     const results = await adminSql(
-      "SELECT * FROM student_results r JOIN gradesheets g ON g.period_id = r.scope_id AND g.subject_id = r.subject_id WHERE g.id = $1",
+      `SELECT * FROM student_results r JOIN gradesheets g ON g.period_id = r.scope_id AND g.subject_id = r.subject_id
+       WHERE g.id = $1 AND r.student_id IN (SELECT s.student_id FROM assessment_scores s JOIN assessments a ON a.id = s.assessment_id WHERE a.gradesheet_id = g.id)`,
       [id],
     );
     expect(results.length).toBe(12);

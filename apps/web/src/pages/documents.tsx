@@ -1,15 +1,22 @@
-// Report cards and transcripts: preview of the real print templates with clearly fictional
-// sample data. Signature lines and the stamp area stay blank: nothing is ever faked.
-import { useMemo, useState } from "react";
-import { Printer } from "lucide-react";
+// Report cards (made from released grades) and the transcript preview. Signature lines and the
+// stamp area stay blank on every printout: nothing is ever faked.
+import { useMemo, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Printer, RefreshCw } from "lucide-react";
 import {
-  SAMPLE_RATING_CARD,
-  SAMPLE_REPORT_CARD,
   SAMPLE_TRANSCRIPT,
-  renderRatingReportCard,
   renderReportCard,
   renderTranscript,
+  type ReportCardData,
 } from "@educore/pdf/browser";
+import { api, isApiError } from "@/services/api";
+import { Badge } from "@/components/ui/badge";
+import { Dialog } from "@/components/ui/dialog";
+import { DataTable } from "@/components/ui/table";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { Field, Select } from "@/components/ui/form";
+import { useToast } from "@/components/ui/toast";
+import { useClassAndTerm } from "./results";
 import { t } from "@/words";
 import { PageHeader } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
@@ -44,42 +51,252 @@ function Preview({ html, title, landscape }: { html: string; title: string; land
   );
 }
 
+interface CardRow {
+  studentId: string;
+  name: string;
+  admissionNumber: string;
+  state: "ready" | "not_complete" | "not_enrolled";
+  missing: string[];
+  card: { id: string; reference: string; version: number; issuedOn: string } | null;
+}
+
+/**
+ * Report cards of a class (RES-07, D59). The system makes each card when the principal releases
+ * the last subject of a student's term; teachers never make cards. School-wide staff print them
+ * and can make them again after a change (attendance, conduct); old versions are kept.
+ */
 export function ReportCardsPage() {
-  const [kind, setKind] = useState<"number" | "rating">("number");
-  const html = useMemo(
-    () =>
-      kind === "number" ? renderReportCard(SAMPLE_REPORT_CARD) : renderRatingReportCard(SAMPLE_RATING_CARD),
-    [kind],
-  );
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { sectionId, choice, scope, scopeId, picker } = useClassAndTerm();
+  const q = useQuery({
+    queryKey: ["report-cards", sectionId, choice],
+    queryFn: () =>
+      api.get<{ termName: string; rows: CardRow[] }>(
+        `/report-cards?sectionId=${sectionId}&scope=${scope}&scopeId=${scopeId}`,
+      ),
+    enabled: !!sectionId && !!scopeId,
+  });
+  const [open, setOpen] = useState<string | null>(null);
+  const remake = useMutation({
+    mutationFn: () =>
+      api.post<{ made: number; new_version: number; unchanged: number; not_complete: number }>(
+        "/report-cards/batch",
+        { sectionId, scope, scopeId },
+      ),
+    onSuccess: async (r) => {
+      toast(
+        "success",
+        t("cards.madeResult", {
+          made: r.made,
+          updated: r.new_version,
+          same: r.unchanged,
+          waiting: r.not_complete,
+        }),
+      );
+      await qc.invalidateQueries({ queryKey: ["report-cards"] });
+    },
+    onError: (e) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL")),
+  });
+  const rows = q.data?.rows ?? [];
+  const ready = rows.filter((r) => r.state === "ready").length;
   return (
     <>
       <PageHeader
         title={t("nav.reportCards")}
         help={t("help.reportCards")}
         action={
-          <>
+          ready ? (
             <Button
-              size="sm"
-              variant={kind === "number" ? "primary" : "secondary"}
-              onClick={() => setKind("number")}
+              variant="secondary"
+              loading={remake.isPending}
+              icon={<RefreshCw className="h-5 w-5" aria-hidden />}
+              onClick={() => remake.mutate()}
             >
-              {t("docs.gradeLevels")}
+              {t("cards.makeAgain")}
             </Button>
-            <Button
-              size="sm"
-              variant={kind === "rating" ? "primary" : "secondary"}
-              onClick={() => setKind("rating")}
-            >
-              {t("docs.nurseryKg")}
-            </Button>
-          </>
+          ) : null
         }
       />
-      <div className="mb-4">
-        <Alert tone="info">{t("docs.notReadyYet")}</Alert>
+      {picker}
+      <div className="mb-5">
+        <Alert tone="info">{t("cards.howMade")}</Alert>
       </div>
-      <Preview html={html} title={t("nav.reportCards")} landscape={kind === "number"} />
+      <Card>
+        {q.isLoading || !sectionId ? (
+          <Skeleton className="m-4 h-40" />
+        ) : q.error ? (
+          <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+        ) : rows.length === 0 ? (
+          <EmptyState title={t("results.noStudents")} />
+        ) : (
+          <DataTable
+            rows={rows}
+            rowKey={(r) => r.studentId}
+            mobileTitle={(r) => r.name}
+            columns={[
+              {
+                key: "name",
+                header: t("students.name"),
+                cell: (r) => (
+                  <span>
+                    <span className="font-semibold">{r.name}</span>
+                    <span className="block font-mono text-xs text-ink-soft">{r.admissionNumber}</span>
+                  </span>
+                ),
+                hideOnMobile: true,
+              },
+              {
+                key: "state",
+                header: t("status.label"),
+                cell: (r) =>
+                  r.card ? (
+                    <Badge variant="success">{t("cards.ready")}</Badge>
+                  ) : r.state === "not_enrolled" ? (
+                    <Badge variant="neutral">{t("results.notEnrolled")}</Badge>
+                  ) : (
+                    <span className="text-sm">
+                      <Badge variant="warning">{t("cards.waiting")}</Badge>
+                      {r.missing.length ? (
+                        <span className="mt-1 block text-xs text-ink-soft">
+                          {t("cards.waitingFor", { subjects: r.missing.join(", ") })}
+                        </span>
+                      ) : null}
+                    </span>
+                  ),
+              },
+              {
+                key: "ref",
+                header: t("cards.reference"),
+                cell: (r) =>
+                  r.card ? (
+                    <span className="font-mono text-xs">
+                      {r.card.reference}
+                      {r.card.version > 1 ? ` · ${t("cards.version", { n: r.card.version })}` : ""}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+              },
+              {
+                key: "act",
+                header: <span className="sr-only">{t("action.more")}</span>,
+                cell: (r) =>
+                  r.card ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Printer className="h-4 w-4" aria-hidden />}
+                      onClick={() => setOpen(r.card!.id)}
+                    >
+                      {t("cards.viewPrint")}
+                    </Button>
+                  ) : null,
+              },
+            ]}
+          />
+        )}
+      </Card>
+      {open ? <StaffCardDialog id={open} onClose={() => setOpen(null)} onPick={setOpen} /> : null}
     </>
+  );
+}
+
+function StaffCardDialog({
+  id,
+  onClose,
+  onPick,
+}: {
+  id: string;
+  onClose: () => void;
+  onPick: (id: string) => void;
+}) {
+  const q = useQuery({
+    queryKey: ["report-card", id],
+    queryFn: () =>
+      api.get<{ snapshot: ReportCardData; versions: { id: string; version: number; issuedOn: string }[] }>(
+        `/report-cards/${id}`,
+      ),
+  });
+  return (
+    <CardPrintDialog
+      title={q.data ? `${q.data.snapshot.student.name} · ${q.data.snapshot.reference}` : t("nav.reportCards")}
+      snapshot={q.data?.snapshot}
+      error={q.error}
+      onClose={onClose}
+      extra={
+        q.data && q.data.versions.length > 1 ? (
+          <Field label={t("cards.versions")}>
+            {(p) => (
+              <Select {...p} value={id} onChange={(e) => onPick(e.target.value)}>
+                {q.data!.versions.map((v, i) => (
+                  <option key={v.id} value={v.id}>
+                    {t("cards.version", { n: v.version })} · {v.issuedOn}
+                    {i > 0 ? ` · ${t("pdf.replaced")}` : ""}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null
+      }
+    />
+  );
+}
+
+/** Shows a stored report card in the print layout, with a Print button. Used by staff, parents and students. */
+export function CardPrintDialog({
+  title,
+  snapshot,
+  error,
+  onClose,
+  extra,
+}: {
+  title: string;
+  snapshot?: ReportCardData;
+  error?: unknown;
+  onClose: () => void;
+  extra?: ReactNode;
+}) {
+  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  const html = useMemo(() => (snapshot ? renderReportCard(snapshot) : null), [snapshot]);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.close")}
+          </Button>
+          <Button
+            disabled={!html}
+            icon={<Printer className="h-4 w-4" aria-hidden />}
+            onClick={() => frame?.contentWindow?.print()}
+          >
+            {t("action.printA4")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {extra}
+        {error ? (
+          <ErrorState error={error} />
+        ) : html ? (
+          <iframe
+            ref={setFrame}
+            title={t("nav.reportCards")}
+            srcDoc={html}
+            sandbox="allow-same-origin allow-modals"
+            className="h-[460px] w-full rounded-lg border border-surface-line bg-white"
+          />
+        ) : (
+          <Skeleton className="h-[460px]" />
+        )}
+      </div>
+    </Dialog>
   );
 }
 

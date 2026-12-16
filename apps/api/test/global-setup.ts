@@ -6,7 +6,7 @@ import pg from "pg";
 import { config } from "dotenv";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
-config({ path: join(ROOT, ".env"), quiet: true });
+config({ path: join(ROOT, ".env"), quiet: true, override: true });
 
 export function testUrls() {
   const db = process.env.TEST_DATABASE_NAME ?? "educore_test";
@@ -34,7 +34,8 @@ export default async function setup() {
   );
   await c.query(`DROP DATABASE IF EXISTS "${db}"`);
   await c.end();
-  const env = { ...process.env, TEST_DATABASE_NAME: db, NODE_ENV: "test" };
+  // The child scripts must use the test database URLs below, not the ones in .env.
+  const env = { ...process.env, TEST_DATABASE_NAME: db, NODE_ENV: "test", EDUCORE_IGNORE_DOTENV: "1" };
   const win = process.platform === "win32";
   // On Windows a .cmd file must run through the shell, and the path may contain spaces
   // (for example C:\Users\First M. Last\...), so it is quoted.

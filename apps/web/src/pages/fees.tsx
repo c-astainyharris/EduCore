@@ -17,6 +17,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Money } from "@/components/ui/money";
 import { useToast } from "@/components/ui/toast";
 import { fullName, useStudentSearch } from "./students";
+import { ReceiptButton } from "./bills";
 
 const METHOD_WORD = {
   cash: "money.methodCash",
@@ -228,6 +229,11 @@ function StatementView({ s, onChange }: { s: Statement; onChange: () => void }) 
                 className: "text-right",
               },
               { key: "st", header: t("status.label"), cell: (p) => <StatusBadge status={p.status} /> },
+              {
+                key: "rc2",
+                header: <span className="sr-only">{t("money.receipt")}</span>,
+                cell: (p) => (p.receiptNumber ? <ReceiptButton paymentId={p.id} /> : null),
+              },
               {
                 key: "x",
                 header: <span className="sr-only">{t("action.more")}</span>,

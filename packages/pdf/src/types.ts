@@ -41,6 +41,9 @@ export interface ReportCardData {
   daysAbsent?: (number | null)[];
   daysPresent?: (number | null)[];
   conductKey: { code: string; label: string }[];
+  /** Class teacher's remark for the latest period on the card, and the principal's for the semester (RES-09). */
+  teacherComment?: string | null;
+  principalComment?: string | null;
   promotion?: { promotedTo?: string | null; conditionIn?: string | null; retainedIn?: string | null } | null;
   issuedOn?: string | null;
   replaced?: boolean;
@@ -102,4 +105,56 @@ export interface ReceiptData {
   waitingToCheck: boolean;
   cancelled: boolean;
   recordedBy: string;
+}
+
+/** One sign-in slip for a parent or student (PRT-04). The code is printed once and never stored. */
+export interface SignInSlip {
+  kind: "parent" | "student";
+  name: string;
+  signInWith: string;
+  children: string[];
+  code: string | null;
+  expiresAt: string | null;
+}
+
+export interface SignInSlipsData {
+  school: SchoolHeader;
+  appUrl: string;
+  slips: SignInSlip[];
+}
+
+/** One printed broadsheet (grade list) for a class: what the results page shows (RES-07). */
+export interface BroadsheetData {
+  school: SchoolHeader;
+  classLabel: string;
+  scopeName: string; // "Period 2", "1st Semester", "2026/2027"
+  yearName: string;
+  passMark: number;
+  ranked: boolean;
+  subjects: { code: string; name: string }[];
+  rows: {
+    name: string;
+    admissionNumber: string;
+    left: boolean;
+    /** Displayed mark, or a short word: "—" none, "NE" not enrolled, "NC" not complete. */
+    marks: (number | "—" | "NE" | "NC")[];
+    aggregate: number | null;
+    average: string | null;
+    position: number | null;
+  }[];
+  printedOn: string;
+}
+
+/** A plain printed table (attendance reports, lists): title, header row, rows, note (13.3). */
+export interface TableReportData {
+  school: SchoolHeader;
+  title: string;
+  subtitle?: string | null;
+  header: string[];
+  rows: (string | number | null)[][];
+  footnote?: string | null;
+  printedOn: string;
+  landscape?: boolean;
+  /** Cells to print in red and bold, as "row:column" (0-based), e.g. absences. */
+  highlight?: string[];
 }

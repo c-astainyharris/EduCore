@@ -4,6 +4,9 @@ import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { viewableStudentIds } from "./access.js";
+import { portalAccountRoutes } from "./accounts.js";
+import { cardForPrint, termName } from "../grades/reportCards.js";
+import { uuidv7 } from "@educore/shared";
 
 async function visible(ctx: RequestCtx): Promise<string[]> {
   return viewableStudentIds(ctx.tx, ctx.user!.id, ctx.portalRole!, ctx.services.now());
@@ -27,6 +30,7 @@ async function classLabel(ctx: RequestCtx, studentId: string) {
 }
 
 export const portalRoutes: RouteDef[] = [
+  ...portalAccountRoutes,
   route({
     method: "get",
     path: "/portal/students",
@@ -159,20 +163,65 @@ export const portalRoutes: RouteDef[] = [
       };
     },
   }),
-  planned(
-    "get",
-    "/portal/students/:id/report-cards",
-    "portal",
-    "portal.report_cards.read",
-    "Released report cards (13.6.2)",
-  ),
-  planned(
-    "get",
-    "/portal/report-cards/:id/pdf",
-    "portal",
-    "portal.report_cards.read",
-    "Download a report card, logged (PRT-09)",
-  ),
+  route({
+    method: "get",
+    path: "/portal/students/:id/report-cards",
+    feature: "portal",
+    permission: "portal.report_cards.read",
+    summary:
+      "The student's report cards: made by the system once all grades for a term are released (13.6.2, D59)",
+    handler: async (ctx, { params }) => {
+      if (!isUsable(ctx.features, "report_cards"))
+        throw new AppError("FEATURE_OFF", { details: { feature: "report_cards" } });
+      const id = await oneStudent(ctx, params);
+      const cards = await ctx.tx.reportCards.findMany({
+        where: { student_id: id, visible_from: { lte: ctx.services.now() } },
+        orderBy: [{ released_at: "desc" }, { version: "desc" }],
+      });
+      // Latest version of each term only; older versions stay with the school.
+      const latest = cards.filter(
+        (c, i) => cards.findIndex((x) => x.scope === c.scope && x.scope_id === c.scope_id) === i,
+      );
+      const data = [];
+      for (const c of latest)
+        data.push({
+          id: c.id,
+          term: await termName(ctx, { scope: c.scope, scopeId: c.scope_id }),
+          scope: c.scope,
+          reference: c.reference,
+          version: c.version,
+          issuedOn: isoDay(c.released_at),
+        });
+      return { body: { data } };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/portal/report-cards/:id",
+    feature: "portal",
+    permission: "portal.report_cards.read",
+    summary: "One report card for printing at home; every opening is logged (PRT-09)",
+    handler: async (ctx, { params }) => {
+      if (!isUsable(ctx.features, "report_cards"))
+        throw new AppError("FEATURE_OFF", { details: { feature: "report_cards" } });
+      const { card, snapshot } = await cardForPrint(ctx, idParam(params));
+      const allowed = await visible(ctx);
+      if (!allowed.includes(card.student_id) || card.visible_from > ctx.services.now())
+        throw new AppError("NOT_FOUND");
+      await ctx.tx.portalDownloadLogs.create({
+        data: {
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          user_id: ctx.user!.id,
+          student_id: card.student_id,
+          document_kind: "report_card",
+          document_id: card.id,
+          created_by: ctx.user!.id,
+        },
+      });
+      return { body: { snapshot } };
+    },
+  }),
   planned(
     "get",
     "/portal/receipts/:id/pdf",
@@ -186,55 +235,5 @@ export const portalRoutes: RouteDef[] = [
     "portal",
     "portal.messages.read",
     "School messages, last 90 days (13.6.2)",
-  ),
-  planned(
-    "post",
-    "/portal/sign-out-everywhere",
-    "portal",
-    "portal.account",
-    "Sign out on all devices (PRT-08)",
-  ),
-  planned("get", "/portal-accounts", "core", "portal.manage", "Parent and student account status (13.6.3)"),
-  planned(
-    "post",
-    "/guardian-links/:id/portal-invite",
-    "parent_portal",
-    "portal.manage",
-    "Invite one parent by SMS (PRT-01)",
-  ),
-  planned(
-    "post",
-    "/sections/:id/parent-invites",
-    "parent_portal",
-    "portal.manage",
-    "Invite all parents of a section (PRT-01)",
-  ),
-  planned(
-    "post",
-    "/students/:id/student-sign-in",
-    "student_portal",
-    "portal.manage",
-    "Print a student's sign-in slip (PRT-03, PRT-04)",
-  ),
-  planned(
-    "post",
-    "/sections/:id/student-sign-in",
-    "student_portal",
-    "portal.manage",
-    "Print slips for a whole section (PRT-03)",
-  ),
-  planned(
-    "post",
-    "/student-guardians/:id/portal-access",
-    "parent_portal",
-    "portal.manage",
-    "Hide or show a child to one parent (PRT-06)",
-  ),
-  planned(
-    "post",
-    "/portal-accounts/:userId/disable",
-    "core",
-    "portal.manage",
-    "Disable a parent or student account",
   ),
 ];

@@ -149,7 +149,13 @@ export function SignInPage({ variant = "staff" }: { variant?: Variant }) {
         >
           {t("auth.signIn")}
         </Button>
-        <p className="text-sm text-ink-soft">{t("auth.forgotPassword")}</p>
+        {variant === "parent" ? (
+          <Link className="block text-sm font-semibold text-action hover:underline" to="/forgot-password">
+            {t("auth.forgotLink")}
+          </Link>
+        ) : (
+          <p className="text-sm text-ink-soft">{t("auth.forgotPassword")}</p>
+        )}
       </form>
     </AuthLayout>
   );
@@ -304,13 +310,15 @@ export function AccountSetupPage() {
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     if (password !== again) return setError(t("auth.passwordsDoNotMatch"));
     setBusy(true);
     try {
-      await api.post("/auth/activate", { identifier, code, password });
+      await api.post("/auth/activate", { identifier, code: code.replace(/\s/g, ""), password });
+      setDone(true);
     } catch (err) {
       setError(isApiError(err) ? err.message : t("error.INTERNAL"));
     } finally {
@@ -327,40 +335,185 @@ export function AccountSetupPage() {
         </Link>
       }
     >
-      <form onSubmit={submit} className="space-y-4">
-        {error ? <Alert tone="warning">{error}</Alert> : null}
-        <Field label={t("auth.phoneOrEmail")} hint={t("auth.setupWho")} required>
-          {(p) => <Input {...p} value={identifier} onChange={(e) => setIdentifier(e.target.value)} />}
-        </Field>
-        <Field label={t("auth.setupCode")} required>
-          {(p) => <Input {...p} value={code} onChange={(e) => setCode(e.target.value)} />}
-        </Field>
-        <Field label={t("auth.newPassword")} hint={t("auth.newPasswordHint")} required>
-          {(p) => (
-            <Input
-              {...p}
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t("auth.confirmPassword")} required>
-          {(p) => (
-            <Input
-              {...p}
-              type="password"
-              autoComplete="new-password"
-              value={again}
-              onChange={(e) => setAgain(e.target.value)}
-            />
-          )}
-        </Field>
-        <Button type="submit" className="w-full" size="lg" loading={busy}>
-          {t("action.save")}
-        </Button>
-      </form>
+      {done ? (
+        <div className="space-y-4">
+          <Alert tone="success">{t("auth.setupDone")}</Alert>
+          <Button asChild className="w-full" size="lg">
+            <Link to="/sign-in">{t("auth.signIn")}</Link>
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4">
+          {error ? <Alert tone="warning">{error}</Alert> : null}
+          <Field label={t("auth.phoneOrEmail")} hint={t("auth.setupWho")} required>
+            {(p) => <Input {...p} value={identifier} onChange={(e) => setIdentifier(e.target.value)} />}
+          </Field>
+          <Field label={t("auth.setupCode")} required>
+            {(p) => (
+              <Input
+                {...p}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className="font-mono tracking-widest"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t("auth.newPassword")} hint={t("auth.newPasswordHint")} required>
+            {(p) => (
+              <Input
+                {...p}
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t("auth.confirmPassword")} required>
+            {(p) => (
+              <Input
+                {...p}
+                type="password"
+                autoComplete="new-password"
+                value={again}
+                onChange={(e) => setAgain(e.target.value)}
+              />
+            )}
+          </Field>
+          <Button type="submit" className="w-full" size="lg" loading={busy}>
+            {t("action.save")}
+          </Button>
+        </form>
+      )}
+    </AuthLayout>
+  );
+}
+
+/** AUTH-10: a parent gets a password code by SMS, then chooses a new password with it. */
+export function ForgotPasswordPage() {
+  const [phone, setPhone] = useState("");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const request = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await api.post("/auth/reset/sms-request", { phone });
+      setSent(true);
+    } catch (err) {
+      setError(isApiError(err) ? err.message : t("error.INTERNAL"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== again) return setError(t("auth.passwordsDoNotMatch"));
+    setBusy(true);
+    try {
+      await api.post("/auth/activate", { identifier: phone, code: code.replace(/\s/g, ""), password });
+      setDone(true);
+    } catch (err) {
+      setError(isApiError(err) ? err.message : t("error.INTERNAL"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AuthLayout
+      title={t("auth.forgotTitle")}
+      help={sent ? t("auth.forgotSent") : t("auth.forgotHelp")}
+      footer={
+        <div className="flex flex-col gap-2">
+          <Link className="font-semibold text-action hover:underline" to="/parent/sign-in">
+            {t("auth.parentSignIn")}
+          </Link>
+          <span>{t("auth.forgotStaff")}</span>
+        </div>
+      }
+    >
+      {done ? (
+        <div className="space-y-4">
+          <Alert tone="success">{t("auth.setupDone")}</Alert>
+          <Button asChild className="w-full" size="lg">
+            <Link to="/parent/sign-in">{t("auth.signIn")}</Link>
+          </Button>
+        </div>
+      ) : !sent ? (
+        <form onSubmit={request} className="space-y-4">
+          {error ? <Alert tone="warning">{error}</Alert> : null}
+          <Field label={t("staff.phone")} hint={t("staff.phoneHint")} required>
+            {(p) => (
+              <Input
+                {...p}
+                inputMode="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            )}
+          </Field>
+          <Button
+            type="submit"
+            className="w-full"
+            size="lg"
+            loading={busy}
+            disabled={phone.trim().length < 7}
+          >
+            {t("auth.forgotSend")}
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={save} className="space-y-4">
+          {error ? <Alert tone="warning">{error}</Alert> : null}
+          <Field label={t("auth.smsCode")} required>
+            {(p) => (
+              <Input
+                {...p}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className="font-mono tracking-widest"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t("auth.newPassword")} hint={t("auth.newPasswordHint")} required>
+            {(p) => (
+              <Input
+                {...p}
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t("auth.confirmPassword")} required>
+            {(p) => (
+              <Input
+                {...p}
+                type="password"
+                autoComplete="new-password"
+                value={again}
+                onChange={(e) => setAgain(e.target.value)}
+              />
+            )}
+          </Field>
+          <Button type="submit" className="w-full" size="lg" loading={busy}>
+            {t("action.save")}
+          </Button>
+        </form>
+      )}
     </AuthLayout>
   );
 }

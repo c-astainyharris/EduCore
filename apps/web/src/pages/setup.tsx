@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { AddClassDialog, AddSubjectDialog, SubjectRowActions } from "./setupClasses";
+import { PromotionRulesButton } from "./promotions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Plus } from "lucide-react";
 import { STAGES, type Stage } from "@educore/shared";
@@ -38,6 +41,8 @@ export interface Year {
     id: string;
     name: string;
     sequence: number;
+    startsOn: string;
+    endsOn: string;
     periods: {
       id: string;
       name: string;
@@ -128,6 +133,7 @@ export function LevelsPage() {
   const q = useLevels();
   const { can } = useSession();
   const [open, setOpen] = useState(false);
+  const [addTo, setAddTo] = useState<Level | null>(null);
   return (
     <>
       <PageHeader
@@ -165,28 +171,41 @@ export function LevelsPage() {
                   </div>
                 }
               />
-              <CardBody>
+              <CardBody className="space-y-3">
                 {l.classes.length === 0 ? (
                   <p className="text-sm text-ink-soft">{t("empty.classes")}</p>
                 ) : (
                   <ul className="flex flex-wrap gap-2">
-                    {l.classes.flatMap((c) =>
-                      c.sections.map((s) => (
-                        <li
-                          key={s.id}
-                          className="rounded-md bg-surface-muted px-3 py-1.5 text-sm font-medium"
+                    {l.classes.map((c) => (
+                      <li key={c.id}>
+                        <Link
+                          to={`/setup/classes/${c.id}`}
+                          className="inline-flex rounded-md bg-surface-muted px-3 py-1.5 text-sm font-medium hover:bg-action/10 hover:text-action"
                         >
-                          {s.label}
-                        </li>
-                      )),
-                    )}
+                          {c.name}
+                          {c.sections.length > 1 ? ` (${c.sections.map((s) => s.name).join(", ")})` : ""}
+                        </Link>
+                      </li>
+                    ))}
                   </ul>
                 )}
+                {can("academic.setup") ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Plus className="h-4 w-4" aria-hidden />}
+                    onClick={() => setAddTo(l)}
+                  >
+                    {t("setup.addClass")}
+                  </Button>
+                ) : null}
+                <PromotionRulesButton level={l} />
               </CardBody>
             </Card>
           ))}
         </div>
       )}
+      {addTo ? <AddClassDialog level={addTo} onClose={() => setAddTo(null)} /> : null}
       <AddLevelDialog open={open} onOpenChange={setOpen} />
     </>
   );
@@ -248,9 +267,22 @@ function AddLevelDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
 export function SubjectsPage() {
   const q = useSubjects();
+  const { can } = useSession();
+  const [adding, setAdding] = useState(false);
   return (
     <>
-      <PageHeader title={t("nav.subjects")} help={t("help.subjects")} />
+      <PageHeader
+        title={t("nav.subjects")}
+        help={t("help.subjects")}
+        action={
+          can("academic.setup") ? (
+            <Button icon={<Plus className="h-5 w-5" aria-hidden />} onClick={() => setAdding(true)}>
+              {t("setup.addSubject")}
+            </Button>
+          ) : null
+        }
+      />
+      {adding ? <AddSubjectDialog onClose={() => setAdding(false)} /> : null}
       <Card>
         {q.isLoading ? (
           <Skeleton className="m-4 h-40" />
@@ -278,8 +310,17 @@ export function SubjectsPage() {
               {
                 key: "kind",
                 header: t("subjects.kind"),
-                cell: (r) => (r.kind === "rating" ? t("levels.ratings") : t("levels.numbers")),
+                cell: (r) => (r.kind === "skill_area" ? t("levels.ratings") : t("levels.numbers")),
               },
+              ...(can("academic.setup")
+                ? [
+                    {
+                      key: "act",
+                      header: <span className="sr-only">{t("action.more")}</span>,
+                      cell: (r: Subject) => <SubjectRowActions subject={r} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         )}

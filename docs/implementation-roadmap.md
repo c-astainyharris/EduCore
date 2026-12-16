@@ -7,6 +7,8 @@ Status as of this scaffold (December 2026). "Built" means code plus automated te
 | Area | API | Screen | Tests |
 |---|---|---|---|
 | Sign in, security code, choose school, sign out, `/auth/me` | Built | Built (staff, parent, student sign-in) | API + e2e |
+| Parent and student sign-in: account list per class, invite one parent or a whole class (code by SMS and on printed sign-in slips, four to a page), student sign-in slips for levels that allow it, confirm a parent link, hide a child from one parent, turn accounts off and on, sign out on all devices, parent password code by SMS | Built | Built (Parent and student sign-in page, student page Parents tab, Forgot password page, parent menu) | API + e2e |
+| Staff accounts: add by phone with roles, one-time set-up code (shown once and sent by SMS), account set-up page, new code for a forgotten password, turn access off and on, rename | Built | Built (Staff and roles page, Set up account page) | API + e2e |
 | Tenant isolation, RLS, roles, permission union, no escalation | Built | Role-aware menus | API + unit |
 | Feature switches and plans (with read-only grace) | Built | School plan page; EduCore team switches | API + unit |
 | Students: search, profile (scoped), new student + approval with number | Built | Built | API |
@@ -22,13 +24,10 @@ Status as of this scaffold (December 2026). "Built" means code plus automated te
 ## 2. Next steps, in order
 
 **Step 1 — finish what schools need in the first term (release 1 must-haves)**
-1. Staff accounts: add staff by phone, set-up codes, disable, reset codes (STF-01/02/07, AUTH-07). Account set-up page already exists and waits for `/auth/activate`.
-2. Parent and student invitations and sign-in slips (PRT-01..04), parent SMS password reset (AUTH-10).
-3. Fee structures and bills, bulk bills as a worker job (FIN-01..03); payment checking for non-cash (FIN-05); receipt PDF download.
-4. Enrollment changes: move section, transfer out, withdraw (STU-10/11); edit student and parents (STU-07..09).
-5. Results page: period and semester results, rank, broadsheet view (RES-05..07).
-6. Report card generation from released grades, conduct/progress entry (D53 — needs client confirmation), and download for parents (PRT-09).
-7. Teacher assignments screen and class teacher; attendance reports (daily, student, monthly).
+1. Year start: move students up using the promotion decisions (STU-14).
+2. Change a past roll with a reason (ATT-05).
+
+Done in December 2026: fee structures and bills, with bulk bills for a class (FIN-01..03, D55); payment checking for mobile money and bank payments (FIN-05); receipt printing from a student's payments (FIN-07). Student changes: details, parents, moving class, leaving and coming back (STU-07..12, D56, D57). Results page: period, semester and year results, rank and class position, release a whole class, printed grade list and Excel (RES-05, RES-07 broadsheet, RES-08, D58). Report cards made by the system when every subject is released, printed by school-wide staff, students and parents; teachers never make them (RES-07, PRT-09, D59). Conduct, progress and remarks: class teachers fill their own class per period, the principal adds semester remarks, cards already made update themselves, and a school switch turns the conduct rows off (D53, RES-09, D60). School setup: classes, sections, subjects, class subjects and teacher assignments made by each school (SCH-03, SCH-04, SCH-06, D61). Promotion rules per level and summer school (STU-13, D62). Attendance reports: one day, month register, one student; print, Excel and CSV (13.3, ATT-09, D63).
 
 **Step 2 — make it safe to run for real**
 1. Real SMS provider adapter (Liberian aggregator) with delivery reports.

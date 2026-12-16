@@ -46,6 +46,8 @@ export interface RequestCtx {
 export interface RouteResult {
   status?: number;
   body: unknown;
+  /** A file download instead of JSON. Never cached; the name is cleaned before sending. */
+  file?: { data: Buffer; contentType: string; filename: string };
 }
 
 export interface RouteDef<B extends ZodTypeAny = ZodTypeAny, Q extends ZodTypeAny = ZodTypeAny> {

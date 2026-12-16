@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Search, UserPlus } from "lucide-react";
 import { admissionCreateSchema, type AdmissionCreateInput } from "@educore/shared";
 import { t } from "@/words";
@@ -13,13 +13,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Dialog } from "@/components/ui/dialog";
+import { SlipsDialog, type SlipsResult } from "./portalAccounts";
 import { Tabs } from "@/components/ui/tabs";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { Money } from "@/components/ui/money";
 import { useLevels } from "./setup";
 import type { Statement } from "./fees";
+import {
+  AddParentButton,
+  ClassCard,
+  EditStudentButton,
+  ParentChangeActions,
+  type StudentForChange,
+} from "./studentChanges";
 
 export interface StudentRow {
   id: string;
@@ -28,6 +37,7 @@ export interface StudentRow {
   middleName: string | null;
   lastName: string;
   classLabel: string | null;
+  status?: string;
 }
 
 export function useDebounced<T>(value: T, ms = 300): T {
@@ -39,12 +49,14 @@ export function useDebounced<T>(value: T, ms = 300): T {
   return v;
 }
 
-export function useStudentSearch(q: string, enabled = true) {
+export function useStudentSearch(q: string, enabled = true, everyone = false) {
   const dq = useDebounced(q.trim());
   return useQuery({
-    queryKey: ["students", dq],
+    queryKey: ["students", dq, everyone],
     queryFn: () =>
-      api.get<{ data: StudentRow[] }>(`/students?limit=50${dq ? `&q=${encodeURIComponent(dq)}` : ""}`),
+      api.get<{ data: StudentRow[] }>(
+        `/students?limit=50${dq ? `&q=${encodeURIComponent(dq)}` : ""}${everyone ? "&who=all" : ""}`,
+      ),
     enabled,
   });
 }
@@ -56,7 +68,12 @@ export function StudentsPage() {
   const navigate = useNavigate();
   const { can } = useSession();
   const [q, setQ] = useState("");
-  const list = useStudentSearch(q);
+  const [everyone, setEveryone] = useState(false);
+  const list = useStudentSearch(
+    q,
+    true,
+    everyone && can(["student.write", "enrollment.manage", "finance.read"]),
+  );
   return (
     <>
       <PageHeader
@@ -89,6 +106,12 @@ export function StudentsPage() {
               type="search"
             />
           </label>
+          {can(["student.write", "enrollment.manage", "finance.read"]) ? (
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />
+              {t("students.showLeft")}
+            </label>
+          ) : null}
         </div>
         {list.isLoading ? (
           <div className="space-y-2 p-4">
@@ -118,7 +141,16 @@ export function StudentsPage() {
                 header: t("students.number"),
                 cell: (r) => <span className="font-mono text-xs">{r.admissionNumber}</span>,
               },
-              { key: "class", header: t("form.class"), cell: (r) => r.classLabel ?? "—" },
+              {
+                key: "class",
+                header: t("form.class"),
+                cell: (r) =>
+                  r.status && r.status !== "active" ? (
+                    <StatusBadge status={r.status} />
+                  ) : (
+                    (r.classLabel ?? "—")
+                  ),
+              },
             ]}
           />
         )}
@@ -127,12 +159,22 @@ export function StudentsPage() {
   );
 }
 
-interface StudentDetail extends StudentRow {
-  dateOfBirth?: string;
-  sex?: string;
-  nationality?: string | null;
-  status?: string;
-  parents: { name: string; phone: string; relationship?: string; isPrimary?: boolean; verified?: boolean }[];
+export interface ParentLink {
+  linkId?: string;
+  guardianId?: string;
+  name: string;
+  phone: string;
+  relationship?: string;
+  isPrimary?: boolean;
+  verified?: boolean;
+  portalAccess?: boolean;
+  hasAccount?: boolean;
+  altPhone?: string | null;
+  smsOptOut?: boolean;
+}
+
+interface StudentDetail extends StudentRow, StudentForChange {
+  parents: ParentLink[];
 }
 
 type ProfileTab = "details" | "parents" | "fees";
@@ -187,49 +229,41 @@ export function StudentProfilePage() {
       />
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         {tab === "details" ? (
-          <Card>
-            <CardBody>
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <Detail label={t("students.number")} value={s.admissionNumber} />
-                <Detail label={t("form.class")} value={s.classLabel ?? "—"} />
-                {s.dateOfBirth ? <Detail label={t("form.dateOfBirth")} value={s.dateOfBirth} /> : null}
-                {s.sex ? (
-                  <Detail
-                    label={t("form.sex")}
-                    value={s.sex === "female" ? t("form.sexFemale") : t("form.sexMale")}
-                  />
-                ) : null}
-                {s.nationality !== undefined ? (
-                  <Detail label={t("form.nationality")} value={s.nationality ?? "—"} />
-                ) : null}
-              </dl>
-            </CardBody>
-          </Card>
+          <div className="space-y-5">
+            <Card>
+              <CardHeader title={t("students.details")} action={<EditStudentButton student={s} />} />
+              <CardBody>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  <Detail label={t("students.number")} value={s.admissionNumber} />
+                  <Detail label={t("form.class")} value={s.classLabel ?? "—"} />
+                  {s.dateOfBirth ? <Detail label={t("form.dateOfBirth")} value={s.dateOfBirth} /> : null}
+                  {s.sex ? (
+                    <Detail
+                      label={t("form.sex")}
+                      value={s.sex === "female" ? t("form.sexFemale") : t("form.sexMale")}
+                    />
+                  ) : null}
+                  {s.nationality !== undefined ? (
+                    <Detail label={t("form.nationality")} value={s.nationality ?? "—"} />
+                  ) : null}
+                </dl>
+              </CardBody>
+            </Card>
+            {s.dateOfBirth ? <ClassCard student={s} /> : null}
+          </div>
         ) : null}
         {tab === "parents" ? (
           <Card>
+            <CardHeader
+              title={t("students.parents")}
+              action={<AddParentButton studentId={s.id} count={s.parents.length} />}
+            />
             {s.parents.length === 0 ? (
               <EmptyState title={t("empty.parents")} />
             ) : (
               <ul className="divide-y divide-surface-line">
                 {s.parents.map((p) => (
-                  <li
-                    key={p.phone + p.name}
-                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-4"
-                  >
-                    <div>
-                      <div className="font-semibold">{p.name}</div>
-                      <div className="text-sm text-ink-soft">
-                        {[p.relationship, p.phone].filter(Boolean).join(" · ")}
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      {p.isPrimary ? <Badge variant="info">{t("students.mainContact")}</Badge> : null}
-                      {p.verified === false ? (
-                        <Badge variant="warning">{t("students.phoneNotChecked")}</Badge>
-                      ) : null}
-                    </div>
-                  </li>
+                  <ParentRow key={p.linkId ?? p.phone + p.name} parent={p} studentId={s.id} />
                 ))}
               </ul>
             )}
@@ -496,5 +530,112 @@ export function AdmissionPage() {
         </Card>
       )}
     </>
+  );
+}
+
+/** One parent of a student: confirm the link, invite to the parent page, hide or show this child (STU-07, PRT-01, PRT-06). */
+function ParentRow({ parent: p, studentId }: { parent: ParentLink; studentId: string }) {
+  const { can, feature } = useSession();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [slips, setSlips] = useState<SlipsResult | null>(null);
+  const [hideOpen, setHideOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["student", studentId] });
+  const fail = (e: unknown) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL"));
+  const verify = useMutation({
+    mutationFn: () => api.post(`/guardian-links/${p.linkId}/verify`),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      await refresh();
+    },
+    onError: fail,
+  });
+  const invite = useMutation({
+    mutationFn: () => api.post<SlipsResult>(`/guardians/${p.guardianId}/portal-invite`),
+    onSuccess: async (r) => {
+      setSlips(r);
+      await refresh();
+    },
+    onError: fail,
+  });
+  const visibility = useMutation({
+    mutationFn: (visible: boolean) =>
+      api.post(`/guardian-links/${p.linkId}/portal-access`, visible ? { visible } : { visible, reason }),
+    onSuccess: async () => {
+      setHideOpen(false);
+      setReason("");
+      toast("success", t("toast.saved"));
+      await refresh();
+    },
+    onError: fail,
+  });
+  const portal = feature("parent_portal") && can("portal.manage") && !!p.linkId;
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      <div>
+        <div className="font-semibold">{p.name}</div>
+        <div className="text-sm text-ink-soft">{[p.relationship, p.phone].filter(Boolean).join(" · ")}</div>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {p.isPrimary ? <Badge variant="info">{t("students.mainContact")}</Badge> : null}
+          {p.verified === false ? <Badge variant="warning">{t("students.notConfirmed")}</Badge> : null}
+          {p.portalAccess === false ? <Badge variant="danger">{t("students.hiddenFromParent")}</Badge> : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {p.verified === false && p.linkId && can("guardian.verify") ? (
+          <Button size="sm" variant="secondary" loading={verify.isPending} onClick={() => verify.mutate()}>
+            {t("students.confirmParent")}
+          </Button>
+        ) : null}
+        {portal && p.verified && p.portalAccess !== false ? (
+          <Button size="sm" variant="secondary" loading={invite.isPending} onClick={() => invite.mutate()}>
+            {t("students.inviteParent")}
+          </Button>
+        ) : null}
+        {portal && p.portalAccess !== false ? (
+          <Button size="sm" variant="ghost" onClick={() => setHideOpen(true)}>
+            {t("students.hideChild")}
+          </Button>
+        ) : null}
+        {portal && p.portalAccess === false ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={visibility.isPending}
+            onClick={() => visibility.mutate(true)}
+          >
+            {t("students.showChild")}
+          </Button>
+        ) : null}
+        <ParentChangeActions parent={p} studentId={studentId} />
+      </div>
+      {slips ? <SlipsDialog result={slips} onClose={() => setSlips(null)} /> : null}
+      <Dialog
+        open={hideOpen}
+        onOpenChange={setHideOpen}
+        title={t("students.hideChild")}
+        description={t("students.hideHelp")}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setHideOpen(false)}>
+              {t("action.cancel")}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={reason.trim().length < 10}
+              loading={visibility.isPending}
+              onClick={() => visibility.mutate(false)}
+            >
+              {t("students.hideChild")}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t("students.hideReason")} hint={t("form.reasonHint")} required>
+          {(fp) => <Textarea {...fp} value={reason} onChange={(e) => setReason(e.target.value)} />}
+        </Field>
+      </Dialog>
+    </li>
   );
 }

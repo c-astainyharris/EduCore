@@ -28,6 +28,8 @@ export interface NumberScheme {
   bands: { grade: string; min: number }[]; // highest first
   absentScoring: "zero" | "excluded"; // D07a default zero
   rankingEnabled: boolean; // D06
+  /** When a student repeats or goes to summer school (D62); defaults apply when not set. */
+  promotion?: { repeatBelowAverage: number; redAllowed: number; summerMaxRed: number };
 }
 
 export const DEFAULT_SCHEME: NumberScheme = {
@@ -182,4 +184,30 @@ export function columnSummary(
     aggregate,
     average: new D(aggregate).div(vals.length).toDecimalPlaces(1, D.ROUND_HALF_UP).toFixed(1),
   };
+}
+
+/**
+ * Class position over all subjects (D58): the mean of a student's unrounded subject values
+ * (2 decimals), dense-ranked within the class. A student with no value in any subject is
+ * not ranked, like rank per subject (11.4).
+ */
+export function classPositions(
+  values: Readonly<Record<string, readonly (Dec | null | undefined)[]>>,
+): Record<string, { mean: Dec | null; position: number | null }> {
+  const means: Record<string, Dec | null> = {};
+  for (const [id, vals] of Object.entries(values)) {
+    means[id] =
+      vals.length && vals.every((v): v is Dec => v instanceof D)
+        ? round2(vals.reduce((s: Dec, v) => s.plus(v as Dec), new D(0)).div(vals.length))
+        : null;
+  }
+  const ranks = denseRank(means);
+  return Object.fromEntries(
+    Object.keys(values).map((id) => [id, { mean: means[id]!, position: ranks[id]! }]),
+  );
+}
+
+/** True when two date ranges share at least one day (ISO dates, inclusive). */
+export function overlaps(aFrom: string, aTo: string | null, bFrom: string, bTo: string): boolean {
+  return aFrom <= bTo && (aTo === null || aTo >= bFrom);
 }

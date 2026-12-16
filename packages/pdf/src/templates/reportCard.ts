@@ -66,8 +66,13 @@ ${d.progress ? row(t("pdf.progress"), d.progress) : ""}
 ${d.daysAbsent ? row(t("pdf.daysAbsent"), d.daysAbsent) : ""}
 ${d.daysPresent ? row(t("pdf.daysPresent"), d.daysPresent) : ""}
 </tbody></table>
+${
+  d.teacherComment || d.principalComment
+    ? `<div class="boxes">${d.teacherComment ? `<div class="box"><b>${esc(t("pdf.teacherRemark"))}:</b> ${esc(d.teacherComment)}</div>` : ""}${d.principalComment ? `<div class="box"><b>${esc(t("pdf.principalRemark"))}:</b> ${esc(d.principalComment)}</div>` : ""}</div>`
+    : ""
+}
 <div class="boxes">
-<div class="box"><b>${esc(t("pdf.legendTitle"))}</b><br>${esc(t("pdf.legendPerfect", { passMark: d.passMark }))}<br><span class="fail">${esc(t("pdf.legendRed"))}</span><br><b>${esc(t("pdf.conductKey"))}:</b> ${d.conductKey.map((k) => `${esc(k.code)} = ${esc(k.label)}`).join(" · ")}</div>
+<div class="box"><b>${esc(t("pdf.legendTitle"))}</b><br>${esc(t("pdf.legendPerfect", { passMark: d.passMark }))}<br><span class="fail">${esc(t("pdf.legendRed"))}</span>${d.conduct || d.progress ? `<br><b>${esc(t("pdf.conductKey"))}:</b> ${d.conductKey.map((k) => `${esc(k.code)} = ${esc(k.label)}`).join(" · ")}` : ""}</div>
 <div class="box"><b>${esc(t("pdf.promotionStatement"))}:</b><br>${esc(t("pdf.promotedTo"))}: <b>${esc(d.promotion?.promotedTo ?? "—")}</b><br>${esc(t("pdf.conditionIn"))}: <b>${esc(d.promotion?.conditionIn ?? "—")}</b> &nbsp;|&nbsp; ${esc(t("pdf.retainedIn"))}: <b>${esc(d.promotion?.retainedIn ?? "—")}</b></div>
 </div>
 ${signatureBlock([

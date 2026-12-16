@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, ShieldCheck } from "lucide-react";
-import type { Permission } from "@educore/shared";
+import { ShieldCheck } from "lucide-react";
 import { t, isWordKey } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
@@ -10,23 +9,13 @@ import { NotReady, PageHeader } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { Badge, StatusBadge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/table";
-import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
-import { roleWord } from "@/layouts/UserMenu";
 
 const word = (k: string) => (isWordKey(k) ? t(k) : k);
 
-export function ResultsPage() {
-  return (
-    <>
-      <PageHeader title={t("nav.results")} help={t("help.results")} />
-      <NotReady requirementIds="RES-05 · RES-06 · RES-07" />
-    </>
-  );
-}
 export function ReportsPage() {
   return (
     <>
@@ -88,262 +77,6 @@ export function MessagesPage() {
   );
 }
 
-interface Role {
-  id: string;
-  code: string | null;
-  kind: string;
-  name: string;
-  description: string | null;
-  permissions: { code: string; scope: string }[];
-}
-interface Staff {
-  membershipId: string;
-  name: string;
-  status: string;
-  roles: { id: string; code: string | null; name: string }[];
-  portalOnly: boolean;
-}
-
-export function StaffPage() {
-  const { feature } = useSession();
-  const staff = useQuery({ queryKey: ["staff"], queryFn: () => api.get<{ data: Staff[] }>("/staff") });
-  const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<{ data: Role[] }>("/roles") });
-  const [roleOpen, setRoleOpen] = useState(false);
-  const [editing, setEditing] = useState<Staff | null>(null);
-  const roleName = (r: { code: string | null; name: string }) => (r.code ? roleWord(r.code) : r.name);
-  return (
-    <>
-      <PageHeader
-        title={t("nav.staffRoles")}
-        help={t("help.staff")}
-        action={
-          feature("custom_roles") ? (
-            <Button icon={<Plus className="h-5 w-5" aria-hidden />} onClick={() => setRoleOpen(true)}>
-              {t("action.makeRole")}
-            </Button>
-          ) : null
-        }
-      />
-      <div className="space-y-5">
-        <Card>
-          <CardHeader title={t("roles.people")} />
-          {staff.isLoading ? (
-            <Skeleton className="m-4 h-40" />
-          ) : staff.error ? (
-            <ErrorState error={staff.error} onRetry={() => void staff.refetch()} />
-          ) : (
-            <DataTable
-              rows={staff.data!.data.filter((s) => !s.portalOnly)}
-              rowKey={(r) => r.membershipId}
-              onRowClick={setEditing}
-              mobileTitle={(r) => r.name}
-              columns={[
-                {
-                  key: "name",
-                  header: t("students.name"),
-                  cell: (r) => <span className="font-semibold">{r.name}</span>,
-                  hideOnMobile: true,
-                },
-                {
-                  key: "roles",
-                  header: t("roles.roles"),
-                  cell: (r) => (
-                    <div className="flex flex-wrap justify-end gap-1 md:justify-start">
-                      {r.roles.map((x) => (
-                        <Badge key={x.id}>{roleName(x)}</Badge>
-                      ))}
-                    </div>
-                  ),
-                },
-                { key: "st", header: t("status.label"), cell: (r) => <StatusBadge status={r.status} /> },
-              ]}
-            />
-          )}
-        </Card>
-        <Card>
-          <CardHeader title={t("roles.roles")} description={t("roles.rolesHelp")} />
-          {roles.isLoading ? (
-            <Skeleton className="m-4 h-40" />
-          ) : roles.error ? (
-            <ErrorState error={roles.error} />
-          ) : (
-            <ul className="divide-y divide-surface-line">
-              {roles.data!.data.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
-                  <div>
-                    <div className="font-semibold">{roleName(r)}</div>
-                    <div className="text-sm text-ink-soft">
-                      {t("roles.canDo", { count: r.permissions.length })}
-                    </div>
-                  </div>
-                  <Badge variant={r.kind === "school" ? "info" : "neutral"}>
-                    {r.kind === "system"
-                      ? t("roles.fixed")
-                      : r.kind === "builtin"
-                        ? t("roles.builtIn")
-                        : t("roles.schoolMade")}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-      <NewRoleDialog open={roleOpen} onOpenChange={setRoleOpen} />
-      {editing && roles.data ? (
-        <AssignRolesDialog
-          staff={editing}
-          roles={roles.data.data.filter((r) => r.code !== "parent" && r.code !== "student")}
-          onClose={() => setEditing(null)}
-          roleName={roleName}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function AssignRolesDialog({
-  staff,
-  roles,
-  onClose,
-  roleName,
-}: {
-  staff: Staff;
-  roles: Role[];
-  onClose: () => void;
-  roleName: (r: Role) => string;
-}) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [ids, setIds] = useState<string[]>(staff.roles.map((r) => r.id));
-  const m = useMutation({
-    mutationFn: () => api.post(`/staff/${staff.membershipId}/roles`, { roleIds: ids }),
-    onSuccess: async () => {
-      toast("success", t("toast.saved"));
-      await qc.invalidateQueries({ queryKey: ["staff"] });
-      onClose();
-    },
-  });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={staff.name}
-      description={t("roles.assignHelp")}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            {t("action.cancel")}
-          </Button>
-          <Button loading={m.isPending} disabled={!ids.length} onClick={() => m.mutate()}>
-            {t("action.save")}
-          </Button>
-        </>
-      }
-    >
-      {m.error ? (
-        <div className="mb-3">
-          <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
-        </div>
-      ) : null}
-      <ul className="space-y-2">
-        {roles.map((r) => (
-          <li key={r.id}>
-            <label className="flex items-center gap-3 rounded-lg border border-surface-line px-3 py-2.5">
-              <input
-                type="checkbox"
-                className="h-5 w-5"
-                checked={ids.includes(r.id)}
-                onChange={(e) =>
-                  setIds((x) => (e.target.checked ? [...x, r.id] : x.filter((y) => y !== r.id)))
-                }
-              />
-              {roleName(r)}
-            </label>
-          </li>
-        ))}
-      </ul>
-    </Dialog>
-  );
-}
-
-function NewRoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const perms = useQuery({
-    queryKey: ["permissions"],
-    queryFn: () => api.get<{ data: { code: Permission; word: string; feature: string }[] }>("/permissions"),
-    enabled: open,
-  });
-  const [name, setName] = useState("");
-  const [chosen, setChosen] = useState<Permission[]>([]);
-  const m = useMutation({
-    mutationFn: () => api.post("/roles", { name, permissions: chosen }),
-    onSuccess: async () => {
-      toast("success", t("toast.saved"));
-      setName("");
-      setChosen([]);
-      await qc.invalidateQueries({ queryKey: ["roles"] });
-      onOpenChange(false);
-    },
-  });
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("action.makeRole")}
-      description={t("roles.newHelp")}
-      footer={
-        <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)}>
-            {t("action.cancel")}
-          </Button>
-          <Button
-            loading={m.isPending}
-            disabled={name.trim().length < 2 || !chosen.length}
-            onClick={() => m.mutate()}
-          >
-            {t("action.save")}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {m.error ? (
-          <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
-        ) : null}
-        <Field label={t("roles.name")} required hint={t("roles.nameHint")}>
-          {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} />}
-        </Field>
-        <fieldset>
-          <legend className="label">{t("roles.whatCanTheyDo")}</legend>
-          {perms.isLoading ? (
-            <Skeleton className="h-40" />
-          ) : (
-            <ul className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-surface-line p-2">
-              {perms.data?.data.map((p) => (
-                <li key={p.code}>
-                  <label className="flex items-start gap-3 rounded-md px-2 py-1.5 hover:bg-surface-muted">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-5 w-5"
-                      checked={chosen.includes(p.code)}
-                      onChange={(e) =>
-                        setChosen((x) => (e.target.checked ? [...x, p.code] : x.filter((y) => y !== p.code)))
-                      }
-                    />
-                    <span>{word(p.word)}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </fieldset>
-      </div>
-    </Dialog>
-  );
-}
-
 interface SchoolInfo {
   name: string;
   code: string;
@@ -362,6 +95,8 @@ export function SettingsPage() {
   const [single, setSingle] = useState(false);
   const [studentsSeeFees, setStudentsSeeFees] = useState(false);
   const [delay, setDelay] = useState(0);
+  const [conductRows, setConductRows] = useState(true);
+  const [rollDueBy, setRollDueBy] = useState("10:00");
   const [reason, setReason] = useState("");
   useEffect(() => {
     const s = q.data?.settings;
@@ -370,6 +105,8 @@ export function SettingsPage() {
     setSingle(s.single_approver_mode === true);
     setStudentsSeeFees(s.students_see_fees === true);
     setDelay(Number(s.portal_release_delay_hours ?? 0));
+    setConductRows(s.report_card_conduct_rows !== false);
+    setRollDueBy(String(s.roll_due_by ?? "10:00"));
   }, [q.data]);
   const m = useMutation({
     mutationFn: () =>
@@ -378,6 +115,8 @@ export function SettingsPage() {
         single_approver_mode: single,
         students_see_fees: studentsSeeFees,
         portal_release_delay_hours: delay,
+        report_card_conduct_rows: conductRows,
+        roll_due_by: rollDueBy,
         reason,
       }),
     onSuccess: async () => {
@@ -420,6 +159,18 @@ export function SettingsPage() {
                   />
                 )}
               </Field>
+              <Field label={t("settings.rollDueBy")} hint={t("settings.rollDueByHint")}>
+                {(p) => (
+                  <Input
+                    {...p}
+                    type="time"
+                    disabled={!edit}
+                    value={rollDueBy}
+                    onChange={(e) => setRollDueBy(e.target.value)}
+                    className="max-w-[10rem]"
+                  />
+                )}
+              </Field>
               <Field label={t("settings.releaseDelay")} hint={t("settings.releaseDelayHint")}>
                 {(p) => (
                   <Input
@@ -445,6 +196,19 @@ export function SettingsPage() {
                 <span>
                   <span className="font-semibold">{t("settings.studentsSeeFees")}</span>
                   <span className="block text-sm text-ink-soft">{t("settings.studentsSeeFeesHint")}</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5"
+                  disabled={!edit}
+                  checked={conductRows}
+                  onChange={(e) => setConductRows(e.target.checked)}
+                />
+                <span>
+                  <span className="font-semibold">{t("settings.conductRows")}</span>
+                  <span className="block text-sm text-ink-soft">{t("settings.conductRowsHint")}</span>
                 </span>
               </label>
               <label className="flex items-start gap-3">

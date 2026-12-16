@@ -2,6 +2,9 @@
 // permissions AND the school's feature is usable. The server still checks every request.
 import type { LucideIcon } from "lucide-react";
 import {
+  TrendingUp,
+  MessageSquareText,
+  BadgeCheck,
   BarChart3,
   BookOpen,
   CalendarCheck,
@@ -9,13 +12,16 @@ import {
   CheckSquare,
   ClipboardList,
   Download,
+  KeyRound,
   FileText,
   LayoutDashboard,
   Layers,
   MessageSquare,
   Package,
+  Receipt,
   ScrollText,
   Settings,
+  Settings2,
   UserCog,
   UserPlus,
   Users,
@@ -30,6 +36,8 @@ export interface NavItem {
   icon: LucideIcon;
   anyOf: Permission[];
   feature?: FeatureCode;
+  /** Only for people who hold the permission for the whole school (not a teacher's own classes). */
+  wholeSchool?: boolean;
 }
 
 export interface NavGroup {
@@ -44,6 +52,13 @@ export const SCHOOL_NAV: NavGroup[] = [
       { word: "nav.overview", to: "/", icon: LayoutDashboard, anyOf: ["dashboard.read"] },
       { word: "nav.students", to: "/students", icon: Users, anyOf: ["student.read"] },
       { word: "nav.admissions", to: "/students/new", icon: UserPlus, anyOf: ["admission.manage"] },
+      {
+        word: "nav.portalAccounts",
+        to: "/portal-accounts",
+        icon: KeyRound,
+        anyOf: ["portal.manage"],
+        feature: "parent_portal",
+      },
       {
         word: "nav.approvals",
         to: "/approvals",
@@ -69,9 +84,23 @@ export const SCHOOL_NAV: NavGroup[] = [
         feature: "attendance",
       },
       {
+        word: "nav.attendanceReports",
+        to: "/attendance/reports",
+        icon: CalendarCheck,
+        anyOf: ["attendance.mark"],
+        feature: "attendance",
+      },
+      {
         word: "nav.gradesheets",
         to: "/gradesheets",
         icon: ClipboardList,
+        anyOf: ["grades.enter", "grades.release"],
+        feature: "grades",
+      },
+      {
+        word: "nav.classReports",
+        to: "/class-reports",
+        icon: MessageSquareText,
         anyOf: ["grades.enter", "grades.release"],
         feature: "grades",
       },
@@ -83,11 +112,19 @@ export const SCHOOL_NAV: NavGroup[] = [
         feature: "grades",
       },
       {
+        word: "nav.promotions",
+        to: "/promotions",
+        icon: TrendingUp,
+        anyOf: ["promotion.decide"],
+        feature: "grades",
+      },
+      {
         word: "nav.reportCards",
         to: "/report-cards",
         icon: FileText,
         anyOf: ["report.read"],
         feature: "report_cards",
+        wholeSchool: true,
       },
       {
         word: "nav.transcripts",
@@ -108,6 +145,21 @@ export const SCHOOL_NAV: NavGroup[] = [
         anyOf: ["payment.record", "finance.read", "fee.setup"],
         feature: "fees",
       },
+      {
+        word: "nav.bills",
+        to: "/bills",
+        icon: Receipt,
+        anyOf: ["invoice.create", "finance.read"],
+        feature: "fees",
+      },
+      {
+        word: "nav.checking",
+        to: "/fees/checking",
+        icon: BadgeCheck,
+        anyOf: ["payment.verify"],
+        feature: "fees",
+      },
+      { word: "nav.feeSetup", to: "/fees/setup", icon: Settings2, anyOf: ["fee.setup"], feature: "fees" },
       {
         word: "nav.messages",
         to: "/messages",
@@ -140,8 +192,14 @@ export function filterNav(
   groups: NavGroup[],
   can: (p: Permission[]) => boolean,
   feature: (f: FeatureCode) => boolean,
+  canWholeSchool: (p: Permission[]) => boolean = can,
 ): NavGroup[] {
   return groups
-    .map((g) => ({ ...g, items: g.items.filter((i) => can(i.anyOf) && (!i.feature || feature(i.feature))) }))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) => (i.wholeSchool ? canWholeSchool(i.anyOf) : can(i.anyOf)) && (!i.feature || feature(i.feature)),
+      ),
+    }))
     .filter((g) => g.items.length > 0);
 }

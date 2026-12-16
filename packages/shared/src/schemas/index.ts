@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CURRENCIES } from "../money.js";
 import { FEATURE_CODES, FEATURE_STATES, PLAN_CODES } from "../features.js";
 import { PERMISSIONS } from "../permissions.js";
+import { normalisePhone } from "../phone.js";
 
 export const uuid = z.string().uuid();
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the form YYYY-MM-DD");
@@ -79,6 +80,73 @@ export const paymentCreateSchema = z
   });
 export type PaymentCreateInput = z.infer<typeof paymentCreateSchema>;
 
+/** FIN-01: a fee structure for one class or a whole level, in one currency. */
+export const feeItemSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    amountMinor: z.number().int().positive().max(1_000_000_000_00),
+    dueOn: isoDate,
+  })
+  .strict();
+export const feeStructureSchema = z
+  .object({
+    name: z.string().trim().min(3).max(100),
+    yearId: uuid.optional(),
+    levelId: uuid.optional(),
+    classId: uuid.optional(),
+    currency,
+    items: z.array(feeItemSchema).min(1).max(30),
+  })
+  .strict()
+  .refine((v) => !!v.levelId !== !!v.classId, { message: "Choose a class or a level", path: ["classId"] });
+export type FeeStructureInput = z.infer<typeof feeStructureSchema>;
+
+/** FIN-02, FIN-03: one bill from a fee structure, or a one-off bill with its own lines. */
+export const invoiceCreateSchema = z
+  .object({
+    studentId: uuid,
+    feeStructureId: uuid.optional(),
+    currency: currency.optional(),
+    dueOn: isoDate.optional(),
+    items: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(2).max(80),
+            amountMinor: z.number().int().positive().max(1_000_000_000_00),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(30)
+      .optional(),
+  })
+  .strict()
+  .refine((v) => !!v.feeStructureId !== !!v.items, {
+    message: "Use a fee structure or your own lines",
+    path: ["items"],
+  })
+  .refine((v) => !v.items || (!!v.currency && !!v.dueOn), {
+    message: "Currency and due date are needed",
+    path: ["currency"],
+  });
+
+/** FIN-02: bills for every student a fee structure covers, optionally one section only. */
+export const invoiceBulkSchema = z.object({ feeStructureId: uuid, sectionId: uuid.optional() }).strict();
+
+export const invoiceListQuery = z
+  .object({
+    sectionId: uuid.optional(),
+    studentId: uuid.optional(),
+    feeStructureId: uuid.optional(),
+    status: z.enum(["issued", "partly_paid", "paid", "void"]).optional(),
+  })
+  .strict();
+
+export const paymentListQuery = z
+  .object({ status: z.enum(["unverified", "verified", "reversed"]).optional(), on: isoDate.optional() })
+  .strict();
+
 export const reasonSchema = z.object({ reason: z.string().trim().min(10).max(500) }).strict();
 
 export const guardianInput = z
@@ -109,6 +177,138 @@ export const admissionApproveSchema = z
   .object({ sectionId: uuid, notDuplicateConfirmed: z.boolean().default(false) })
   .strict();
 
+/** RES-09, D53: conduct, progress and remarks for a class, for one period (class teacher) or semester (principal). */
+const markCode = z.enum(["E", "G", "S", "I", "U"]).nullable();
+export const classReportQuery = z
+  .object({ sectionId: uuid, scope: z.enum(["period", "semester"]), scopeId: uuid })
+  .strict();
+export const classReportSaveSchema = z
+  .object({
+    sectionId: uuid,
+    scope: z.enum(["period", "semester"]),
+    scopeId: uuid,
+    rows: z
+      .array(
+        z
+          .object({
+            studentId: uuid,
+            conduct: markCode.optional(),
+            progress: markCode.optional(),
+            remark: z.string().trim().max(300).nullable().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(120),
+  })
+  .strict();
+export type ClassReportSave = z.infer<typeof classReportSaveSchema>;
+
+/** SCH-03: a school makes its own classes and sections (no fixed list). */
+const sectionName = z.string().trim().min(1).max(10);
+export const classCreateSchema = z
+  .object({
+    levelId: uuid,
+    name: z.string().trim().min(1).max(40),
+    isGraduating: z.boolean().default(false),
+    sections: z.array(sectionName).min(1).max(12).default(["A"]),
+  })
+  .strict();
+export const classUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40).optional(),
+    isGraduating: z.boolean().optional(),
+    nextClassId: uuid.nullable().optional(),
+  })
+  .strict();
+export const sectionCreateSchema = z.object({ classId: uuid, name: sectionName }).strict();
+export const sectionUpdateSchema = z.object({ name: sectionName }).strict();
+
+/** SCH-04: subjects (number grading) and skill areas (Nursery and KG rating). */
+export const subjectCreateSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{2,12}$/, "2 to 12 letters or numbers, like MATH"),
+    name: z.string().trim().min(2).max(60),
+    kind: z.enum(["subject", "skill_area"]).default("subject"),
+  })
+  .strict();
+export const subjectUpdateSchema = z.object({ name: z.string().trim().min(2).max(60) }).strict();
+
+/** The subjects a class takes, in report card order; core subjects count for promotion. */
+export const classSubjectsSchema = z
+  .object({
+    subjects: z.array(z.object({ subjectId: uuid, isCore: z.boolean().default(true) }).strict()).max(30),
+  })
+  .strict();
+
+/** SCH-06: who teaches each subject of a section this year, and who is its class teacher. */
+export const sectionTeachersSchema = z
+  .object({
+    classTeacherMembershipId: uuid.nullable(),
+    subjects: z.array(z.object({ subjectId: uuid, membershipId: uuid.nullable() }).strict()).max(30),
+  })
+  .strict();
+
+/** D62: per level, when a student repeats and when they go to summer school. */
+export const promotionRulesSchema = z
+  .object({
+    passMark: z.number().int().min(1).max(100),
+    repeatBelowAverage: z.number().min(0).max(100),
+    redAllowed: z.number().int().min(0).max(15),
+    summerMaxRed: z.number().int().min(0).max(15),
+    reason: z.string().trim().min(10).max(300),
+  })
+  .strict()
+  .refine((r) => r.redAllowed <= r.summerMaxRed, {
+    path: ["summerMaxRed"],
+    message: "Must be at least the number of red marks allowed",
+  });
+export const PROMOTION_DECISIONS = ["promote", "conditional", "repeat", "graduate", "not_to_return"] as const;
+export const promotionDecideSchema = z
+  .object({
+    sectionId: uuid,
+    decisions: z
+      .array(
+        z
+          .object({
+            studentId: uuid,
+            decision: z.enum(PROMOTION_DECISIONS),
+            reason: z.string().trim().min(10).max(300).optional(),
+            summerSubjectIds: z.array(uuid).max(15).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(120),
+  })
+  .strict();
+export const summerSchoolSchema = z
+  .object({
+    scores: z
+      .array(z.object({ subjectId: uuid, score: z.number().min(0).max(100).multipleOf(0.01) }).strict())
+      .min(1)
+      .max(15),
+  })
+  .strict();
+
+/** 13.3 attendance reports; format "json" (screen) or a download. */
+const reportFormat = z.enum(["json", "xlsx", "csv"]).default("json");
+export const attendanceDailyQuery = z.object({ date: isoDate, format: reportFormat }).strict();
+export const attendanceMonthlyQuery = z
+  .object({
+    sectionId: uuid,
+    month: z.string().regex(/^\d{4}-\d{2}$/, "Use the form YYYY-MM"),
+    format: reportFormat,
+  })
+  .strict();
+export const attendanceStudentQuery = z
+  .object({ studentId: uuid, from: isoDate.optional(), to: isoDate.optional(), format: reportFormat })
+  .strict();
+
 /** STF-04 */
 export const schoolRoleSchema = z
   .object({
@@ -120,6 +320,102 @@ export const schoolRoleSchema = z
 export type SchoolRoleInput = z.infer<typeof schoolRoleSchema>;
 
 export const assignRolesSchema = z.object({ roleIds: z.array(uuid).min(1).max(12) }).strict();
+
+/** A phone number as typed ("0770 123 456"), stored as "+231770123456". */
+export const localPhone = z
+  .string()
+  .trim()
+  .transform((v, ctx) => {
+    const p = normalisePhone(v);
+    if (!p) {
+      ctx.addIssue({ code: "custom", message: "Type a phone number like 0770 123 456" });
+      return z.NEVER;
+    }
+    return p;
+  });
+
+/** STU-09: change student details. Legal name and birth date need a reason (checked on the server against what changed). */
+export const studentUpdateSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(60).optional(),
+    middleName: z.string().trim().max(60).nullable().optional(),
+    lastName: z.string().trim().min(1).max(60).optional(),
+    dateOfBirth: isoDate.optional(),
+    sex: z.enum(["female", "male"]).optional(),
+    nationality: z.string().trim().max(60).nullable().optional(),
+    reason: z.string().trim().min(10).max(500).optional(),
+  })
+  .strict();
+export type StudentUpdateInput = z.infer<typeof studentUpdateSchema>;
+
+/** STU-07/08: add a parent. The same phone in this school reuses the same parent record. */
+export const guardianAddSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120),
+    relationship: z.string().trim().min(2).max(40),
+    phone: localPhone,
+    reason: z.string().trim().min(10).max(500),
+  })
+  .strict();
+
+/** STU-08: change a parent's details; a new phone needs a reason. */
+export const guardianUpdateSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: localPhone.optional(),
+    altPhone: localPhone.nullable().optional(),
+    smsOptOut: z.boolean().optional(),
+    reason: z.string().trim().min(10).max(500).optional(),
+  })
+  .strict();
+
+/** STU-10/12: put a student in a class this year (also brings back a student who left). */
+export const enrollSchema = z.object({ sectionId: uuid, startsOn: isoDate.optional() }).strict();
+
+/** STU-10: move to another section; another class needs a reason. */
+export const enrollmentMoveSchema = z
+  .object({ sectionId: uuid, on: isoDate.optional(), reason: z.string().trim().min(10).max(500).optional() })
+  .strict();
+
+export const LEAVE_KINDS = ["transferred", "withdrawn", "graduated", "deceased"] as const;
+export type LeaveKind = (typeof LEAVE_KINDS)[number];
+
+/** STU-11: the student leaves the school. */
+export const enrollmentEndSchema = z
+  .object({
+    kind: z.enum(LEAVE_KINDS),
+    on: isoDate,
+    reason: z.string().trim().min(10).max(500),
+    destinationSchool: z.string().trim().min(2).max(120).optional(),
+  })
+  .strict();
+
+/** STF-01: add a staff member by phone, with at least one role. */
+export const staffCreateSchema = z
+  .object({
+    fullName: z.string().trim().min(3).max(120),
+    phone: localPhone,
+    email: z.string().trim().toLowerCase().email().max(200).optional(),
+    roleIds: z.array(uuid).min(1).max(12),
+  })
+  .strict();
+export type StaffCreateInput = z.input<typeof staffCreateSchema>;
+
+/** PRT-06: hide or show a child to one parent. A reason is needed to hide. */
+export const portalAccessSchema = z
+  .object({ visible: z.boolean(), reason: z.string().trim().min(10).max(500).optional() })
+  .strict()
+  .refine((v) => v.visible || !!v.reason, { message: "Say why", path: ["reason"] });
+
+/** AUTH-10: a parent asks for a password code by SMS. */
+export const smsResetSchema = z.object({ phone: localPhone }).strict();
+
+/** 13.6.3: parent and student account list. */
+export const portalAccountsQuery = z
+  .object({ kind: z.enum(["parent", "student"]), sectionId: uuid.optional() })
+  .strict();
+
+export const staffRenameSchema = z.object({ fullName: z.string().trim().min(3).max(120) }).strict();
 
 /** ENT-04 */
 export const featureSwitchSchema = z
@@ -181,5 +477,7 @@ export const studentSearchSchema = z
     sectionId: uuid.optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     cursor: z.string().max(200).optional(),
+    /** "all" also finds students who have left (not for teachers). */
+    who: z.enum(["current", "all"]).default("current"),
   })
   .strict();

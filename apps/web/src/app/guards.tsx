@@ -46,20 +46,24 @@ export const PlatformGate = ({ children }: { children: ReactNode }) => (
 export function Need({
   perm,
   feature,
+  wholeSchool,
   children,
 }: {
   perm?: Permission | Permission[];
   feature?: FeatureCode;
+  /** The permission must cover the whole school, not only a teacher's own classes. */
+  wholeSchool?: boolean;
   children: ReactNode;
 }) {
-  const { can, feature: has } = useSession();
+  const { can, canWholeSchool, feature: has } = useSession();
   if (feature && !has(feature))
     return (
       <Alert tone="warning" title={t("error.FEATURE_OFF")}>
         {t("feature.offHelp")}
       </Alert>
     );
-  if (perm && !can(perm)) return <Alert tone="warning">{t("error.FORBIDDEN")}</Alert>;
+  if (perm && !(wholeSchool ? canWholeSchool(perm) : can(perm)))
+    return <Alert tone="warning">{t("error.FORBIDDEN")}</Alert>;
   return <>{children}</>;
 }
 

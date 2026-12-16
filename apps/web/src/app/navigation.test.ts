@@ -3,6 +3,7 @@ import {
   BUILTIN_ROLES,
   hasPermission,
   resolvePermissions,
+  widestScope,
   type FeatureCode,
   type Permission,
 } from "@educore/shared";
@@ -14,6 +15,7 @@ const navFor = (roles: string[], off: FeatureCode[] = []) => {
     SCHOOL_NAV,
     (ps: Permission[]) => ps.some((p) => hasPermission(set, p)),
     (f) => !off.includes(f),
+    (ps: Permission[]) => ps.some((p) => widestScope(set, p) === "all"),
   ).flatMap((g) => g.items.map((i) => i.to));
 };
 
@@ -29,6 +31,11 @@ describe("role-aware navigation", () => {
     const nav = navFor(["registrar", "finance_officer"]);
     expect(nav).toContain("/students/new");
     expect(nav).toContain("/fees");
+  });
+  it("report cards are for school-wide staff, never teachers (D59)", () => {
+    expect(navFor(["teacher"])).not.toContain("/report-cards");
+    expect(navFor(["principal"])).toContain("/report-cards");
+    expect(navFor(["registrar"])).toContain("/report-cards");
   });
   it("features that are off are hidden", () => {
     expect(navFor(["principal"], ["attendance"])).not.toContain("/attendance");

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   hasPermission,
+  widestScope,
   isUsable,
   type FeatureCode,
   type Permission,
@@ -17,6 +18,8 @@ interface SessionValue {
   loading: boolean;
   refresh: () => Promise<void>;
   can: (perm: Permission | Permission[]) => boolean;
+  /** Holds the permission for the whole school, not only for their own classes. */
+  canWholeSchool: (perm: Permission | Permission[]) => boolean;
   feature: (code: FeatureCode) => boolean;
   signOut: () => Promise<void>;
 }
@@ -53,6 +56,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       (Array.isArray(perm) ? perm : [perm]).some((p) => hasPermission(set, p)),
     [set],
   );
+  const canWholeSchool = useCallback(
+    (perm: Permission | Permission[]) =>
+      (Array.isArray(perm) ? perm : [perm]).some((p) => widestScope(set, p) === "all"),
+    [set],
+  );
   const feature = useCallback((code: FeatureCode) => isUsable(me?.features ?? {}, code), [me]);
   const refresh = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: ["me"] });
@@ -66,7 +74,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [qc]);
   return (
-    <SessionContext.Provider value={{ me, loading: q.isLoading, refresh, can, feature, signOut }}>
+    <SessionContext.Provider
+      value={{ me, loading: q.isLoading, refresh, can, canWholeSchool, feature, signOut }}
+    >
       {children}
     </SessionContext.Provider>
   );

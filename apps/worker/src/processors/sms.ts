@@ -15,14 +15,16 @@ export async function processSms(
     tx.smsMessages.findUnique({ where: { id: data.smsId } }),
   );
   if (!peek || peek.status !== "queued") return "already_done";
-  const feature = peek.kind === "absence" ? "sms_absence" : "sms_announcements";
+  // Account codes are part of signing in, so they are sent whatever the plan and at any hour.
+  const isAccountCode = peek.kind === "account_code";
+  const feature = isAccountCode ? null : peek.kind === "absence" ? "sms_absence" : "sms_announcements";
   try {
     return await inSchool(db, data.schoolId, feature, async (tx) => {
       const rows = await tx.$queryRaw<
         { id: string }[]
       >`SELECT id FROM sms_messages WHERE id = ${data.smsId}::uuid AND status = 'queued' FOR UPDATE SKIP LOCKED`;
       if (!rows.length) return "already_done" as const;
-      const wait = nextSendTime(now);
+      const wait = isAccountCode ? null : nextSendTime(now);
       if (wait) return { retryAt: wait };
       const msg = await tx.smsMessages.findUniqueOrThrow({ where: { id: data.smsId } });
       try {
@@ -31,6 +33,8 @@ export async function processSms(
           where: { id: msg.id },
           data: {
             status: "sent",
+            // Do not keep a working sign-in code in the message log once it has gone out.
+            ...(isAccountCode ? { body: msg.body.replace(/\d{4} \d{4}/g, "•••• ••••") } : {}),
             provider: provider.name,
             provider_id: providerId,
             attempts: { increment: 1 },

@@ -3,9 +3,11 @@ import { authRoutes } from "./auth/routes.js";
 import { platformRoutes } from "./platform/routes.js";
 import { schoolRoutes } from "./school/routes.js";
 import { rolesRoutes } from "./roles/routes.js";
+import { staffRoutes } from "./staff/routes.js";
 import { academicsRoutes } from "./academics/routes.js";
 import { studentsRoutes } from "./students/routes.js";
 import { attendanceRoutes } from "./attendance/routes.js";
+import { attendanceReportRoutes } from "./attendance/reports.js";
 import { gradesRoutes } from "./grades/routes.js";
 import { financeRoutes } from "./finance/routes.js";
 import { portalRoutes } from "./portal/routes.js";
@@ -21,9 +23,11 @@ export const ROUTES: RouteDef[] = [
   ...platformRoutes,
   ...schoolRoutes,
   ...rolesRoutes,
+  ...staffRoutes,
   ...academicsRoutes,
   ...studentsRoutes,
   ...attendanceRoutes,
+  ...attendanceReportRoutes,
   ...gradesRoutes,
   ...financeRoutes,
   ...portalRoutes,

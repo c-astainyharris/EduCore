@@ -53,6 +53,7 @@ describe("no privilege escalation (SOD-06, T18)", () => {
       "SELECT m.id FROM school_memberships m JOIN users u ON u.id = m.user_id WHERE u.phone = $1",
       [PHONES.teacherScience],
     );
+    // Teacher may always be given (D54); Finance Officer has payment powers the principal lacks.
     const res = await s.post(`/staff/${m!.id}/roles`, {
       roleIds: ["00000000-0000-7000-8000-000000000106", "00000000-0000-7000-8000-000000000105"],
     });

@@ -11,7 +11,7 @@ export const STAGE_DEFAULTS: Record<Stage, { grading: GradingKind; word: string 
   senior_high: { grading: "number", word: "Senior High" },
 };
 
-/** Default conduct and progress scale seen on Liberian report cards (proposed D53, to confirm). */
+/** Default conduct and progress scale seen on Liberian report cards (D53, decided). */
 export const DEFAULT_CONDUCT_SCALE = [
   { code: "E", label: "Excellent" },
   { code: "G", label: "Good" },

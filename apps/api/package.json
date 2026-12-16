@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --conditions=development --env-file-if-exists=../../.env src/index.ts",
+    "dev": "tsx watch --conditions=development src/index.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node --env-file-if-exists=../../.env dist/index.js",
+    "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
@@ -17,6 +17,8 @@
     "@opentelemetry/api": "1.10.0",
     "argon2": "0.45.3",
     "cookie-parser": "1.4.7",
+    "dotenv": "17.4.2",
+    "exceljs": "4.4.0",
     "express": "5.3.0",
     "pg-boss": "12.42.0",
     "pino": "10.4.0",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@educore/config": "workspace:*",
+    "@educore/pdf": "workspace:*",
     "@types/cookie-parser": "1.4.10",
     "@types/express": "5.0.6",
     "@types/node": "22.20.8",

@@ -42,6 +42,18 @@ export function createHandler(def: RouteDef, services: Services) {
         res.status(204).end();
         return;
       }
+      if (result.file) {
+        const name = result.file.filename.replace(/[^A-Za-z0-9 ._-]/g, "_").slice(0, 120);
+        res
+          .status(result.status ?? 200)
+          .set({
+            "Content-Type": result.file.contentType,
+            "Content-Disposition": `attachment; filename="${name}"`,
+            "Cache-Control": "no-store",
+          })
+          .send(result.file.data);
+        return;
+      }
       res.status(result.status ?? 200).json(result.body);
     } catch (e) {
       sendError(e, res, requestId, services);

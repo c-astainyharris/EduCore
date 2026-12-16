@@ -337,6 +337,8 @@ export type PermissionSet = ReadonlyMap<Permission, ReadonlySet<PermissionScope>
 
 export interface GrantSource {
   grants: Partial<Record<Permission, PermissionScope>>;
+  /** Role code for built-in and fixed roles (null for school-made roles). */
+  code?: string | null;
 }
 
 /** Union of all roles and live delegations (5, 5.5). Scopes are kept so record checks can use them. */
@@ -398,7 +400,16 @@ export function checkGrant(granter: PermissionSet, wanted: readonly Permission[]
 }
 
 /** SOD-06 for assigning whole roles to a person: the granter must hold every grant of the role. */
+/**
+ * May this person give this role to someone (SOD-06, D54)?
+ * - The owner may give any role: the owner is responsible for the whole school.
+ * - Anyone allowed to manage staff may give the fixed Teacher role: its powers cover only the
+ *   teacher's own classes, and every school must be able to add teachers.
+ * - Otherwise you may give a role only if you hold every power in it, at the same reach or wider.
+ */
 export function canAssignRole(granter: PermissionSet, role: GrantSource, isOwner: boolean): GrantCheck {
+  if (isOwner) return { ok: true };
+  if (role.code === "teacher") return { ok: true };
   for (const [perm, scope] of Object.entries(role.grants) as [Permission, PermissionScope][]) {
     if (PERMISSION_META[perm].ownerReserved && !isOwner) {
       return { ok: false, reason: "OWNER_RESERVED", permission: perm };

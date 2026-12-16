@@ -15,6 +15,11 @@ datasource db {
   provider = "postgresql"
 }
 
+enum account_code_purpose {
+  setup
+  reset
+}
+
 enum admission_status {
   draft
   submitted
@@ -225,6 +230,21 @@ model AcademicYears {
   @@map("academic_years")
 }
 
+model AccountCodes {
+  id String @id @db.Uuid
+  user_id String @db.Uuid
+  issued_school_id String @db.Uuid
+  purpose account_code_purpose
+  code_hash String @db.VarChar(64)
+  expires_at DateTime @db.Timestamptz(6)
+  attempts Int @default(0)
+  used_at DateTime? @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  issued_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@map("account_codes")
+}
+
 model Admissions {
   id String @id @db.Uuid
   school_id String @db.Uuid
@@ -400,6 +420,7 @@ model Comments {
   created_by String? @db.Uuid
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   @@unique([school_id, id])
+  @@unique([student_id, scope, scope_id, kind])
   @@map("comments")
 }
 
@@ -1276,6 +1297,22 @@ model Subjects {
   @@unique([school_id, id])
   @@unique([school_id, code])
   @@map("subjects")
+}
+
+model SummerSchoolResults {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  student_id String @db.Uuid
+  year_id String @db.Uuid
+  subject_id String @db.Uuid
+  score Decimal @db.Decimal(5, 2)
+  entered_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@unique([school_id, id])
+  @@unique([student_id, year_id, subject_id])
+  @@map("summer_school_results")
 }
 
 model SupportGrants {

@@ -117,5 +117,11 @@ describe("cancelling a payment (FIN-09, SOD-01, T9)", () => {
     const after = (await owner.get(`/students/${st.id}/statement?currency=USD`)).body;
     expect(after.owed.USD).toBe(before);
     expect(after.payments.find((x: { id: string }) => x.id === paid.body.paymentId).status).toBe("reversed");
+    // Put the principal back to their seeded roles for the tests that follow.
+    await adminSql(
+      `DELETE FROM membership_roles WHERE role_id = '00000000-0000-7000-8000-000000000105'
+        AND membership_id IN (SELECT id FROM school_memberships WHERE user_id = $1)`,
+      [me.body.user.id],
+    );
   });
 });

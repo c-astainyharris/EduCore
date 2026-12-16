@@ -114,6 +114,10 @@ Some accounts ask for a **security code**. Get the current code with `pnpm dev:c
 | `0770000060` | Thomas G. Yarkpawolo | Owner, Riverside Model School (RMS, Standard plan) | Yes |
 | `0770000061` | Annie B. Freeman | Teacher, RMS | No |
 
+**Adding real staff:** sign in as the owner, open *Staff and roles* and choose *Add staff*. EduCore shows a one-time set-up code (and sends it by SMS once an SMS provider is connected). The new person opens *Set up account* on the sign-in page, types their phone, the code and a new password.
+
+**Inviting parents and students:** sign in as the principal (`0770000011`), open *Parent and student sign-in*, choose a class and *Invite the whole class*. Print the sign-in slips (four to an A4 page) and send them home. Parents can also use *Forgot your password? Get a code by SMS* on the parent sign-in page.
+
 Phone numbers can be typed as `0770 000 020` or `+231770000020`.
 
 ## 4. Checks

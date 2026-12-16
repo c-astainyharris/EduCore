@@ -3,6 +3,7 @@ export * from "./features.js";
 export * from "./errors.js";
 export * from "./ids.js";
 export * from "./money.js";
+export * from "./phone.js";
 export * from "./stages.js";
 export * from "./words/index.js";
 export * from "./words/check.js";

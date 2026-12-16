@@ -1,5 +1,6 @@
 // EduCore worker: pg-boss consumers for SMS, documents and scheduled maintenance (spec 4.1, D20).
 // Same codebase as the API, separate process. Usage: pnpm dev:worker / pnpm start:worker.
+import "./load-dotenv.js";
 import { PgBoss } from "pg-boss";
 import { pino } from "pino";
 import { z } from "zod";

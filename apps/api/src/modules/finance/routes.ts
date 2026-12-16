@@ -18,6 +18,7 @@ import { planned, route, type RequestCtx, type RouteDef } from "../../http/regis
 import { QUEUES } from "../../jobs/queue.js";
 import { nextCounter } from "../students/routes.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
+import { billRoutes } from "./bills.js";
 
 const DAYS_BACK = 3;
 
@@ -27,7 +28,7 @@ async function dayIsClosed(ctx: RequestCtx, recorderId: string, date: string): P
 }
 
 /** Recompute an invoice's cached balance from the ledger (12.2). */
-async function refreshInvoice(ctx: RequestCtx, invoiceId: string) {
+export async function refreshInvoice(ctx: RequestCtx, invoiceId: string) {
   const rows = await ctx.tx.$queryRaw<
     { total: bigint; discounts: bigint; allocated: bigint; status: string }[]
   >`
@@ -139,6 +140,7 @@ async function recordPayment(ctx: RequestCtx, body: z.infer<typeof paymentCreate
 }
 
 export const financeRoutes: RouteDef[] = [
+  ...billRoutes,
   route({
     method: "post",
     path: "/payments",
@@ -434,23 +436,6 @@ export const financeRoutes: RouteDef[] = [
       };
     },
   }),
-  planned(
-    "get",
-    "/fee-structures",
-    "fees",
-    { anyOf: ["fee.setup", "finance.read"] },
-    "Fee structures (FIN-01)",
-  ),
-  planned("post", "/fee-structures", "fees", "fee.setup", "Create a fee structure (FIN-01)"),
-  planned("post", "/invoices", "fees", "invoice.create", "Make one bill (FIN-02, FIN-03)"),
-  planned(
-    "post",
-    "/invoices/bulk",
-    "fees",
-    "invoice.create",
-    "Make bills for a class or level, as a job (FIN-02)",
-  ),
-  planned("get", "/invoices", "fees", { anyOf: ["finance.read", "invoice.create"] }, "List bills"),
   planned("post", "/invoices/:id/discounts", "fees", "discount.request", "Ask to reduce a fee (FIN-11)"),
   planned(
     "post",
@@ -459,14 +444,6 @@ export const financeRoutes: RouteDef[] = [
     "invoice.void.request",
     "Ask to cancel a bill (FIN-12)",
   ),
-  planned(
-    "post",
-    "/payments/:id/verify",
-    "fees",
-    "payment.verify",
-    "Mark a non-cash payment checked (FIN-05)",
-  ),
-  planned("get", "/payments", "fees", { anyOf: ["finance.read", "payment.record"] }, "List payments"),
   planned(
     "get",
     "/receipts/:id/pdf",

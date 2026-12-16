@@ -1,5 +1,5 @@
 // Prisma 7 configuration. The CLI connects as the migration role (educore_owner).
-import "dotenv/config";
+import "./scripts/lib/load-dotenv.ts";
 import { defineConfig } from "prisma/config";
 
 export default defineConfig({

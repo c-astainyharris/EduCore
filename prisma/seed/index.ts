@@ -1,7 +1,7 @@
 // Development seed data. ALL people, schools, phone numbers and amounts are fictional.
 // Never runs in production (refuses NODE_ENV=production). Usage: pnpm db:seed
 // Every development account uses the password in DEV_PASSWORD (see README).
-import "dotenv/config";
+import "../../scripts/lib/load-dotenv.ts";
 import argon2 from "argon2";
 import { createPrisma, setContext, withTenant, type Tx } from "@educore/db";
 import { ARGON2_PARAMS, PLANS, FEATURE_CODES, uuidv7, DEFAULT_RATING_SCALE } from "@educore/shared";

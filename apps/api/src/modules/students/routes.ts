@@ -11,6 +11,7 @@ import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { enrollmentHistory, studentChangeRoutes } from "./changes.js";
 
 /** Students a teacher may see: active enrollments in sections assigned to them this year (STU-05, T3). */
 export async function teacherSectionIds(tx: Tx, membershipId: string): Promise<string[]> {
@@ -20,7 +21,12 @@ export async function teacherSectionIds(tx: Tx, membershipId: string): Promise<s
     where: { membership_id: membershipId, year_id: year.id },
     select: { section_id: true },
   });
-  return [...new Set(rows.map((r) => r.section_id))];
+  // Sections no longer in use are left out (D61).
+  const live = await tx.sections.findMany({
+    where: { id: { in: [...new Set(rows.map((r) => r.section_id))] }, archived_at: null },
+    select: { id: true },
+  });
+  return live.map((s) => s.id);
 }
 
 /** Record-level check behind student.read: all, own (teacher) or billing (Finance Officer). */
@@ -43,7 +49,7 @@ async function currentEnrollments(tx: Tx, studentIds: string[]) {
   });
 }
 
-async function sectionLabels(tx: Tx, sectionIds: string[]) {
+export async function sectionLabels(tx: Tx, sectionIds: string[]) {
   const sections = await tx.sections.findMany({ where: { id: { in: sectionIds } } });
   const classes = await tx.classes.findMany({ where: { id: { in: sections.map((s) => s.class_id) } } });
   const counts = await tx.sections.groupBy({
@@ -61,6 +67,7 @@ async function sectionLabels(tx: Tx, sectionIds: string[]) {
 }
 
 export const studentsRoutes: RouteDef[] = [
+  ...studentChangeRoutes,
   route({
     method: "get",
     path: "/students",
@@ -96,8 +103,9 @@ export const studentsRoutes: RouteDef[] = [
         });
         enrollFilter = enr.map((e) => e.student_id);
       }
+      const everyone = query.who === "all" && access.scope !== "own";
       const where = {
-        status: "active" as const,
+        ...(everyone ? {} : { status: "active" as const }),
         ...(ids || enrollFilter
           ? { id: { in: (ids ?? enrollFilter!).filter((x) => !enrollFilter || enrollFilter.includes(x)) } }
           : {}),
@@ -128,6 +136,7 @@ export const studentsRoutes: RouteDef[] = [
               middleName: s.middle_name,
               lastName: s.last_name,
               sex: access.scope === "billing" ? undefined : s.sex,
+              status: s.status,
               classLabel: e ? (labels.get(e.section_id) ?? null) : null,
             };
           }),
@@ -158,9 +167,15 @@ export const studentsRoutes: RouteDef[] = [
       const parents = links.map((l) => {
         const g = guardians.find((x) => x.id === l.guardian_id)!;
         return {
+          linkId: l.id,
+          guardianId: g.id,
           name: g.full_name,
           phone: g.phone,
           relationship: l.relationship,
+          altPhone: g.alt_phone,
+          smsOptOut: g.sms_opt_out,
+          portalAccess: l.portal_access,
+          hasAccount: !!g.user_id,
           isPrimary: l.is_primary,
           verified: !!l.verified_at,
         };
@@ -182,6 +197,10 @@ export const studentsRoutes: RouteDef[] = [
           sex: s.sex,
           nationality: s.nationality,
           status: s.status,
+          leftOn: s.left_on ? isoDay(s.left_on) : null,
+          enrollmentId: enr?.id ?? null,
+          sectionId: enr?.section_id ?? null,
+          history: access.scope === "all" ? await enrollmentHistory(ctx, id) : undefined,
           parents,
         },
       };
@@ -333,13 +352,6 @@ export const studentsRoutes: RouteDef[] = [
     "Mark incomplete with a reason (STU-02)",
   ),
   planned("post", "/admissions/:id/reject", "core", "admission.manage", "Reject with a reason (STU-02)"),
-  planned(
-    "patch",
-    "/students/:id",
-    "core",
-    "student.write",
-    "Change student details; legal name and birth date need a reason (STU-09)",
-  ),
   planned("get", "/students/:id/duplicates", "core", "student.write", "Likely duplicates (STU-03)"),
   planned(
     "post",
@@ -348,27 +360,6 @@ export const studentsRoutes: RouteDef[] = [
     "student.write",
     "Upload a document, PDF or JPEG up to 5 MB (STU-05)",
   ),
-  planned("post", "/students/:id/guardians", "core", "student.write", "Add a parent (STU-07)"),
-  planned("patch", "/guardians/:id", "core", "student.write", "Change a parent's details (STU-08)"),
-  planned("post", "/guardian-links/:id/verify", "core", "guardian.verify", "Confirm a parent link (STU-07)"),
-  planned(
-    "post",
-    "/guardian-links/:id/revoke",
-    "core",
-    "guardian.verify",
-    "Remove a parent link, keeping history (STU-07)",
-  ),
-  planned("post", "/students/:id/enrollments", "core", "enrollment.manage", "Enroll a student (STU-10)"),
-  planned("post", "/enrollments/:id/move", "core", "enrollment.manage", "Move to another section (STU-10)"),
-  planned(
-    "post",
-    "/enrollments/:id/end",
-    "core",
-    "enrollment.manage",
-    "Transfer out, withdraw or graduate (STU-11)",
-  ),
-  planned("get", "/promotions", "grades", "promotion.decide", "Promotion suggestions (D08, 9.4)"),
-  planned("post", "/promotions/decide", "grades", "promotion.decide", "Record promotion decisions (STU-13)"),
   planned("post", "/rollovers", "core", "enrollment.manage", "Start the new school year (STU-14)"),
   planned("get", "/rollovers/:id", "core", "enrollment.manage", "Year start progress"),
   planned("get", "/imports/template", "core", "import.run", "Download the XLSX import template (9.5)"),

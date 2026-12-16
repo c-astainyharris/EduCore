@@ -8,22 +8,28 @@ import { Spinner } from "@/components/ui/feedback";
 import { AppShell } from "@/layouts/AppShell";
 import { PortalShell } from "@/layouts/PortalShell";
 import { PlatformShell } from "@/layouts/PlatformShell";
-import { AccountSetupPage, ChooseSchoolPage, SecurityCodePage, SignInPage } from "@/pages/auth";
+import {
+  AccountSetupPage,
+  ChooseSchoolPage,
+  ForgotPasswordPage,
+  SecurityCodePage,
+  SignInPage,
+} from "@/pages/auth";
 import { OverviewPage } from "@/pages/Overview";
 import { AdmissionPage, StudentProfilePage, StudentsPage } from "@/pages/students";
 import { LevelsPage, SubjectsPage, YearsPage } from "@/pages/setup";
+import { ClassSetupPage } from "@/pages/setupClasses";
 import { AttendancePage } from "@/pages/attendance";
+import { AttendanceReportsPage } from "@/pages/attendanceReports";
 import { GradesheetPage, GradesheetsPage } from "@/pages/gradesheets";
 import { ApprovalsPage, FeesPage } from "@/pages/fees";
-import {
-  MessagesPage,
-  NotFoundPage,
-  PlanPage,
-  ReportsPage,
-  ResultsPage,
-  SettingsPage,
-  StaffPage,
-} from "@/pages/misc";
+import { MessagesPage, NotFoundPage, PlanPage, ReportsPage, SettingsPage } from "@/pages/misc";
+import { ResultsPage } from "@/pages/results";
+import { ClassReportsPage } from "@/pages/classReports";
+import { PromotionsPage } from "@/pages/promotions";
+import { StaffPage } from "@/pages/staff";
+import { PortalAccountsPage } from "@/pages/portalAccounts";
+import { BillsPage, CheckingPage, FeeSetupPage } from "@/pages/bills";
 import { PortalHomePage, PortalStudentPage } from "@/pages/portal";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { homePath, Need, PlatformGate, PortalGate, SchoolGate } from "./guards";
@@ -94,6 +100,7 @@ export function AppRoutes() {
         }
       />
       <Route path="/account-setup" element={<AccountSetupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/security-code" element={<SecurityCodePage />} />
       <Route path="/choose-school" element={<ChooseSchoolPage />} />
 
@@ -129,7 +136,23 @@ export function AppRoutes() {
             </Need>
           }
         />
+        <Route
+          path="portal-accounts"
+          element={
+            <Need perm="portal.manage" feature="parent_portal">
+              <PortalAccountsPage />
+            </Need>
+          }
+        />
         <Route path="approvals" element={<ApprovalsPage />} />
+        <Route
+          path="attendance/reports"
+          element={
+            <Need perm="attendance.mark" feature="attendance">
+              <AttendanceReportsPage />
+            </Need>
+          }
+        />
         <Route
           path="attendance"
           element={
@@ -155,9 +178,25 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="class-reports"
+          element={
+            <Need perm={["grades.enter", "grades.release"]} feature="grades">
+              <ClassReportsPage />
+            </Need>
+          }
+        />
+        <Route
+          path="promotions"
+          element={
+            <Need perm="promotion.decide" feature="grades">
+              <PromotionsPage />
+            </Need>
+          }
+        />
+        <Route
           path="results"
           element={
-            <Need feature="grades">
+            <Need perm={["grades.release", "report.read"]} feature="grades">
               <ResultsPage />
             </Need>
           }
@@ -165,7 +204,7 @@ export function AppRoutes() {
         <Route
           path="report-cards"
           element={
-            <Need feature="report_cards">
+            <Need perm="report.read" wholeSchool feature="report_cards">
               <Lazy>
                 <ReportCardsPage />
               </Lazy>
@@ -190,10 +229,42 @@ export function AppRoutes() {
             </Need>
           }
         />
+        <Route
+          path="bills"
+          element={
+            <Need perm={["invoice.create", "finance.read"]} feature="fees">
+              <BillsPage />
+            </Need>
+          }
+        />
+        <Route
+          path="fees/checking"
+          element={
+            <Need perm="payment.verify" feature="fees">
+              <CheckingPage />
+            </Need>
+          }
+        />
+        <Route
+          path="fees/setup"
+          element={
+            <Need perm="fee.setup" feature="fees">
+              <FeeSetupPage />
+            </Need>
+          }
+        />
         <Route path="messages" element={<MessagesPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="setup/years" element={<YearsPage />} />
         <Route path="setup/levels" element={<LevelsPage />} />
+        <Route
+          path="setup/classes/:id"
+          element={
+            <Need perm={["academic.setup", "user.manage"]}>
+              <ClassSetupPage />
+            </Need>
+          }
+        />
         <Route path="setup/subjects" element={<SubjectsPage />} />
         <Route
           path="staff"

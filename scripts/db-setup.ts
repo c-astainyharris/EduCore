@@ -2,7 +2,7 @@
 // the pg-boss schema. Needs a superuser connection: DATABASE_ADMIN_URL.
 // Safe to run more than once. Usage: pnpm db:setup [--test]
 import pg from "pg";
-import { need, withDatabase } from "./lib/env.ts";
+import { need, withDatabase, describeDbError } from "./lib/env.ts";
 
 const admin = need("DATABASE_ADMIN_URL");
 const appUrl = new URL(need("DATABASE_URL"));
@@ -68,6 +68,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
+  console.error(describeDbError(e));
   process.exit(1);
 });

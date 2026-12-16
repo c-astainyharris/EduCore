@@ -1,6 +1,6 @@
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 110 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 121 routes are built; 62 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -13,9 +13,8 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | POST | `/auth/logout` | core | signed_in | yes | Sign out this device |
 | GET | `/auth/me` | core | signed_in | yes | Who am I: user, school, roles, permissions and features for the UI |
 | POST | `/auth/password` | core | signed_in | planned | Change own password (AUTH-02) |
-| POST | `/auth/reset/redeem` | public | public | planned | Redeem a one-time reset code (AUTH-07) |
-| POST | `/auth/activate` | public | public | planned | Parent or student first sign-in with a set-up code (PRT-02, PRT-03) |
-| POST | `/auth/reset/sms-request` | public | public | planned | Parent password code by SMS (AUTH-10) |
+| POST | `/auth/activate` | public | public | yes | Choose a password with a one-time set-up or reset code (STF-02, AUTH-07) |
+| POST | `/auth/reset/sms-request` | public | public | yes | Parent asks for a password code by SMS; same answer for every number (AUTH-10) |
 | GET | `/platform/schools` | platform | super_admin | yes | List schools (PLAT-01) |
 | POST | `/platform/schools` | platform | super_admin | yes | Create a school with a plan; first owner is added separately (PLAT-01) |
 | GET | `/platform/schools/:id/features` | platform | super_admin | yes | A school's feature switches (ENT-05) |
@@ -38,16 +37,30 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | POST | `/roles` | custom_roles | role.manage | yes | Make a school role from the permission checklist (STF-04, SOD-06) |
 | GET | `/staff` | core | user.manage | yes | Staff with their roles (STF-05) |
 | POST | `/staff/:id/roles` | core | user.manage | yes | Set a staff member's roles; any combination is allowed (STF-03, SOD-04..06) |
-| POST | `/staff` | core | user.manage | planned | Add a staff member by phone (STF-01, STF-02) |
-| PATCH | `/staff/:id` | core | user.manage | planned | Change a staff member's name |
-| POST | `/staff/:id/disable` | core | user.manage | planned | Disable a staff member and revoke sessions (STF-07) |
-| POST | `/staff/:id/reset-code` | core | user.manage | planned | Issue a one-time password reset code (AUTH-07) |
 | PATCH | `/roles/:id` | custom_roles | role.manage | planned | Change a school role (STF-04) |
 | POST | `/roles/:id/archive` | custom_roles | role.manage | planned | Archive a school role (5.1) |
 | PUT | `/roles/:id/label` | core | school.settings.manage | planned | Change a role's display label (D47) |
 | GET | `/delegations` | core | user.manage | planned | List delegations (5.5) |
 | POST | `/delegations` | core | any of: grades.release, correction.approve | planned | Give approval power for up to 90 days (5.5) |
 | POST | `/delegations/:id/revoke` | core | user.manage | planned | End a delegation now |
+| POST | `/staff` | core | user.manage | yes | Add a staff member by phone with their roles; gives a one-time set-up code (STF-01, STF-02) |
+| PATCH | `/staff/:id` | core | user.manage | yes | Change a staff member's name as shown in this school |
+| POST | `/staff/:id/disable` | core | user.manage | yes | Turn off a staff member's access to this school and sign them out (STF-07) |
+| POST | `/staff/:id/enable` | core | user.manage | yes | Turn a staff member's access back on (STF-07) |
+| POST | `/staff/:id/reset-code` | core | user.manage | yes | Give a staff member a new one-time code to set a password (AUTH-07, STF-02) |
+| POST | `/classes` | core | academic.setup | yes | Add a class to a level, with its sections (SCH-03) |
+| PATCH | `/classes/:id` | core | academic.setup | yes | Rename a class, mark it as the last class, or set the class students move up to (SCH-03, 9.4) |
+| POST | `/classes/:id/archive` | core | academic.setup | yes | Stop using a class; only when no student is in it now. Its history stays (SCH-03) |
+| POST | `/sections` | core | academic.setup | yes | Add a section to a class, like 7B (SCH-03) |
+| PATCH | `/sections/:id` | core | academic.setup | yes | Rename a section |
+| POST | `/sections/:id/archive` | core | academic.setup | yes | Stop using a section; only when no student is in it now and it is not the class's last one |
+| POST | `/subjects` | core | academic.setup | yes | Add a subject, or a skill area for Nursery and Kindergarten (SCH-04) |
+| PATCH | `/subjects/:id` | core | academic.setup | yes | Rename a subject (its short code stays, so past records still match) |
+| POST | `/subjects/:id/archive` | core | academic.setup | yes | Stop using a subject; refused while a class still takes it |
+| GET | `/classes/:id/subjects` | core | any of: academic.setup, dashboard.read | yes | The subjects a class takes, in report card order |
+| PUT | `/classes/:id/subjects` | core | academic.setup | yes | Set the subjects a class takes and their order; a subject with gradesheets this year cannot be removed (SCH-04) |
+| GET | `/sections/:id/teachers` | core | any of: academic.setup, user.manage | yes | Who teaches each subject of a section this year, its class teacher, and who can be chosen (SCH-06) |
+| PUT | `/sections/:id/teachers` | core | academic.setup | yes | Set the class teacher and the teacher of each subject of a section this year; only subjects the class takes (SCH-06, D61) |
 | GET | `/academic-years` | core | any of: academic.setup, dashboard.read | yes | School years with semesters, periods and days off (SCH-02) |
 | GET | `/levels` | core | any of: academic.setup, student.read, dashboard.read | yes | Levels with their classes and sections (SCH-03) |
 | POST | `/levels` | core | academic.setup | yes | Add a level in one of the five stages; grading kind defaults by stage (8.1) |
@@ -56,15 +69,18 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | POST | `/semesters` | core | academic.setup | planned | Create (semesters) |
 | POST | `/marking-periods` | core | academic.setup | planned | Create (marking-periods) |
 | POST | `/days-off` | core | academic.setup | planned | Create (days-off) |
-| POST | `/classes` | core | academic.setup | planned | Create (classes) |
-| POST | `/sections` | core | academic.setup | planned | Create (sections) |
-| POST | `/subjects` | core | academic.setup | planned | Create (subjects) |
-| POST | `/class-subjects` | core | academic.setup | planned | Create (class-subjects) |
-| POST | `/teacher-assignments` | core | academic.setup | planned | Create (teacher-assignments) |
 | POST | `/marking-periods/:id/lock` | grades | grading.setup | planned | Lock a marking period (SCH-07) |
 | GET | `/grading-schemes` | grades | grading.setup | planned | Grading rules by level (SCH-05) |
 | POST | `/grading-schemes` | grades | grading.setup | planned | New grading rules version (SCH-05, SCH-06) |
 | GET | `/setup-checklist` | core | school.settings.manage | planned | What is still missing (SCH-09) |
+| PATCH | `/students/:id` | core | student.write | yes | Change student details; legal name and birth date need a reason (STU-09) |
+| POST | `/students/:id/guardians` | core | student.write | yes | Add a parent; the same phone reuses the same parent record (STU-07, STU-08) |
+| PATCH | `/guardians/:id` | core | student.write | yes | Change a parent's details for all their children; a new phone needs a reason (STU-08) |
+| POST | `/guardian-links/:id/revoke` | core | guardian.verify | yes | Remove a parent link, keeping history (STU-07) |
+| POST | `/guardian-links/:id/main-contact` | core | student.write | yes | Make this parent the main contact for the student (STU-07) |
+| POST | `/students/:id/enrollments` | core | enrollment.manage | yes | Put a student in a class this year; brings back a student who left, same record and number (STU-10, STU-12) |
+| POST | `/enrollments/:id/move` | core | enrollment.manage | yes | Move to another section; history kept, another class needs a reason (STU-10, D56) |
+| POST | `/enrollments/:id/end` | core | enrollment.manage | yes | The student leaves: transfer out, withdraw, graduate or died; records kept (STU-11) |
 | GET | `/students` | core | student.read | yes | Search students by name, student number or parent phone (STU-06) |
 | GET | `/students/:id` | core | student.read | yes | One student; teachers see own sections only, Finance Officer billing fields only (STU-05) |
 | POST | `/admissions` | core | admission.manage | yes | Start an application for a new student (STU-01) |
@@ -74,18 +90,8 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | POST | `/admissions/:id/submit` | core | admission.manage | planned | Submit an application (STU-02) |
 | POST | `/admissions/:id/mark-incomplete` | core | admission.manage | planned | Mark incomplete with a reason (STU-02) |
 | POST | `/admissions/:id/reject` | core | admission.manage | planned | Reject with a reason (STU-02) |
-| PATCH | `/students/:id` | core | student.write | planned | Change student details; legal name and birth date need a reason (STU-09) |
 | GET | `/students/:id/duplicates` | core | student.write | planned | Likely duplicates (STU-03) |
 | POST | `/students/:id/documents` | core | student.write | planned | Upload a document, PDF or JPEG up to 5 MB (STU-05) |
-| POST | `/students/:id/guardians` | core | student.write | planned | Add a parent (STU-07) |
-| PATCH | `/guardians/:id` | core | student.write | planned | Change a parent's details (STU-08) |
-| POST | `/guardian-links/:id/verify` | core | guardian.verify | planned | Confirm a parent link (STU-07) |
-| POST | `/guardian-links/:id/revoke` | core | guardian.verify | planned | Remove a parent link, keeping history (STU-07) |
-| POST | `/students/:id/enrollments` | core | enrollment.manage | planned | Enroll a student (STU-10) |
-| POST | `/enrollments/:id/move` | core | enrollment.manage | planned | Move to another section (STU-10) |
-| POST | `/enrollments/:id/end` | core | enrollment.manage | planned | Transfer out, withdraw or graduate (STU-11) |
-| GET | `/promotions` | grades | promotion.decide | planned | Promotion suggestions (D08, 9.4) |
-| POST | `/promotions/decide` | grades | promotion.decide | planned | Record promotion decisions (STU-13) |
 | POST | `/rollovers` | core | enrollment.manage | planned | Start the new school year (STU-14) |
 | GET | `/rollovers/:id` | core | enrollment.manage | planned | Year start progress |
 | GET | `/imports/template` | core | import.run | planned | Download the XLSX import template (9.5) |
@@ -96,9 +102,17 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | GET | `/attendance/roster` | attendance | attendance.mark | yes | Roster and saved statuses for one section and date (ATT-01) |
 | POST | `/attendance/rolls` | attendance | attendance.mark | yes | Submit a roll; Idempotency-Key = device operation ID; baseVersion conflict = 409 (10.2) |
 | PATCH | `/attendance/rolls/:id` | attendance | attendance.mark | planned | Change a past roll with a reason (ATT-05) |
-| GET | `/attendance/reports/daily` | attendance | attendance.mark | planned | Daily attendance by section (13.3) |
-| GET | `/attendance/reports/student` | attendance | attendance.mark | planned | One student's attendance history (13.3) |
-| GET | `/attendance/reports/monthly` | attendance | attendance.mark | planned | Monthly summary (13.3) |
+| GET | `/attendance/reports/daily` | attendance | attendance.mark | yes | One day by class: rolls taken, present rate, classes with no roll, students often absent (13.3, ATT-09) |
+| GET | `/attendance/reports/monthly` | attendance | attendance.mark | yes | A class's attendance register for one month: each school day per student, with totals (13.3) |
+| GET | `/attendance/reports/student` | attendance | attendance.mark | yes | One student's attendance history with totals and days with no roll (13.3) |
+| GET | `/class-reports/sections` | grades | any of: grades.enter, grades.release | yes | Classes this person may give conduct, progress and remarks for (D53) |
+| GET | `/class-reports` | grades | any of: grades.enter, grades.release | yes | Conduct, progress and remarks of a class for a period, or principal remarks for a semester (RES-09) |
+| PUT | `/class-reports` | grades | any of: grades.enter, grades.release | yes | Save conduct, progress and remarks; report cards already made are updated by the system (D53, RES-09, D60) |
+| GET | `/levels/:id/grading-rules` | grades | any of: grading.setup, promotion.decide, academic.setup | yes | A level's pass mark and promotion rules (SCH-05, D62) |
+| PUT | `/levels/:id/promotion-rules` | grades | grading.setup | yes | Set a level's pass mark, repeat line and summer school rules; saved as a new rules version, old results keep theirs (D62) |
+| GET | `/promotions` | grades | promotion.decide | yes | Yearly results of a class with EduCore's suggestion, the decision and summer school marks (STU-13, D62) |
+| POST | `/promotions/decide` | grades | promotion.decide | yes | Record promotion decisions; one that differs from EduCore's suggestion needs a reason (STU-13, D08, D62) |
+| PUT | `/promotions/:studentId/summer-school` | grades | promotion.decide | yes | Enter summer school marks; when all are in, passed every subject → promoted, any failed → repeats (D62) |
 | GET | `/gradesheets` | grades | any of: grades.enter, grades.release | yes | Gradesheets: a teacher's own, or all for the principal |
 | POST | `/gradesheets` | grades | grades.enter | yes | Open a gradesheet for an assigned section and subject (RES-01) |
 | GET | `/gradesheets/:id` | grades | any of: grades.enter, grades.release | yes | A gradesheet with its tests, students and grades (RES-03) |
@@ -107,7 +121,12 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | POST | `/gradesheets/:id/submit` | grades | grades.enter | yes | Send the finished gradesheet to the principal; every box must be filled (RES-03, RES-04) |
 | POST | `/gradesheets/:id/return` | grades | grades.release | yes | Send back to the teacher with a reason (RES-04) |
 | POST | `/gradesheets/:id/release` | grades | grades.release | yes | Release: compute and store results, freeze grades; never by the teacher who entered them (RES-05, SOD-02) |
-| POST | `/gradesheets/release-section` | grades | grades.release | planned | Release every checked gradesheet of a section (RES-05) |
+| POST | `/gradesheets/release-section` | grades | grades.release | yes | Release every gradesheet of a class that is waiting; ones the releaser entered are left for someone else (RES-05) |
+| GET | `/results` | grades | any of: grades.release, report.read | yes | Results of a class for a period, semester or year: marks, averages, position (RES-05, RES-08, 11.4) |
+| GET | `/report-cards` | report_cards | report.read | yes | Report cards of a class for a period, semester or year; school-wide staff only, never teachers (RES-07, D59) |
+| POST | `/report-cards/batch` | report_cards | report.read | yes | Make or update the report cards of a class; complete students only; old versions kept (RES-07, 11.6) |
+| GET | `/report-cards/:id` | report_cards | report.read | yes | One report card for printing, from its stored snapshot, with its versions (11.6) |
+| GET | `/broadsheets` | report_cards | report.read | yes | Grade list (broadsheet) of a class as an Excel file; the screen prints the PDF (RES-07) |
 | PUT | `/gradesheets/:id/ratings` | grades | grades.enter | planned | Save Nursery and Kindergarten ratings (RES-10) |
 | POST | `/gradesheets/:id/corrections` | grades | correction.request | planned | Ask to change released grades (RES-06) |
 | POST | `/corrections/:id/approve` | grades | correction.approve | planned | Approve a correction; new report card version (RES-06, SOD-01) |
@@ -115,27 +134,24 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | GET | `/students/:id/transfer-grades` | grades | transfer_grades.enter | planned | Grades from the old school (RES-11) |
 | POST | `/students/:id/transfer-grades` | grades | transfer_grades.enter | planned | Enter grades from the old school (RES-11) |
 | POST | `/transfer-grades/:id/approve` | grades | correction.approve | planned | Approve grades from the old school (RES-11, SOD-01) |
-| PUT | `/students/:id/comments` | grades | any of: grades.enter, grades.release | planned | Teacher and principal comments (RES-09) |
-| PUT | `/students/:id/period-marks` | grades | grades.enter | planned | Conduct and progress per period (proposed D53) |
-| GET | `/report-cards` | report_cards | report.read | planned | A student's report cards and versions (RES-07, 11.6) |
-| POST | `/report-cards/batch` | report_cards | report.read | planned | Report cards for a whole section, built by the worker (RES-07) |
-| GET | `/broadsheets` | report_cards | report.read | planned | Grade list for a section, PDF and XLSX (RES-07) |
 | GET | `/students/:id/transcript` | transcripts | report.read | planned | Transcript for years recorded in EduCore (RES-07) |
+| GET | `/fee-structures` | fees | any of: fee.setup, finance.read, invoice.create | yes | Fee structures of the current year with their lines and how many bills each made (FIN-01) |
+| POST | `/fee-structures` | fees | fee.setup | yes | Make a fee structure for one class or a whole level, in one currency (FIN-01) |
+| PUT | `/fee-structures/:id` | fees | fee.setup | yes | Change a fee structure, only while no bills have been made from it (FIN-01) |
+| POST | `/invoices` | fees | invoice.create | yes | Make one bill for a student, from a fee structure or with its own lines (FIN-02, FIN-03) |
+| POST | `/invoices/bulk` | fees | invoice.create | yes | Make bills from a fee structure for every student it covers who has none yet (FIN-02, D55) |
+| GET | `/invoices` | fees | any of: finance.read, invoice.create | yes | Bills for a class, a student or a fee structure, with what is still owed |
+| GET | `/payments` | fees | any of: finance.read, payment.record, payment.verify | yes | Payments, for example those still waiting to be checked (FIN-05) |
+| POST | `/payments/:id/verify` | fees | payment.verify | yes | Mark a mobile money or bank payment as checked against the statement (FIN-05, SOD-01) |
+| GET | `/payments/:id/receipt` | fees | any of: finance.read, payment.record | yes | Receipt details for printing; the screen prints the receipt layout (FIN-07) |
 | POST | `/payments` | fees | payment.record | yes | Record a payment: allocate, receipt, audit in one transaction (FIN-04..07, 12.3) |
 | GET | `/students/:id/statement` | fees | any of: finance.read, payment.record | yes | Student statement per currency: bills, payments, balance (FIN-15) |
 | POST | `/payments/:id/reversal-requests` | fees | reversal.request | yes | Ask to cancel a payment, with a reason (FIN-09) |
 | POST | `/reversals/:id/approve` | fees | reversal.approve | yes | Approve a payment cancellation; never by the person who asked (FIN-09, SOD-01, 12.3) |
 | POST | `/day-closes` | fees | day.close | yes | End-of-day count for the signed-in recorder; differences need a note (FIN-14, SOD-03) |
 | GET | `/approvals` | core | any of: reversal.approve, discount.approve, invoice.void.approve, correction.approve, grades.release | yes | Everything waiting for approval in one list (13.2, 16.2) |
-| GET | `/fee-structures` | fees | any of: fee.setup, finance.read | planned | Fee structures (FIN-01) |
-| POST | `/fee-structures` | fees | fee.setup | planned | Create a fee structure (FIN-01) |
-| POST | `/invoices` | fees | invoice.create | planned | Make one bill (FIN-02, FIN-03) |
-| POST | `/invoices/bulk` | fees | invoice.create | planned | Make bills for a class or level, as a job (FIN-02) |
-| GET | `/invoices` | fees | any of: finance.read, invoice.create | planned | List bills |
 | POST | `/invoices/:id/discounts` | fees | discount.request | planned | Ask to reduce a fee (FIN-11) |
 | POST | `/invoices/:id/void-requests` | fees | invoice.void.request | planned | Ask to cancel a bill (FIN-12) |
-| POST | `/payments/:id/verify` | fees | payment.verify | planned | Mark a non-cash payment checked (FIN-05) |
-| GET | `/payments` | fees | any of: finance.read, payment.record | planned | List payments |
 | GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | planned | Receipt PDF (FIN-07) |
 | POST | `/discounts/:id/approve` | fees | discount.approve | planned | Approve a fee reduction (FIN-11, SOD-01) |
 | POST | `/discounts/:id/reject` | fees | discount.approve | planned | Say no to a fee reduction |
@@ -145,22 +161,24 @@ Generated from the route registry by `pnpm docs:routes`. 55 routes are built; 11
 | GET | `/finance/arrears` | fees | finance.read | planned | Money owed by class and age (FIN-15) |
 | GET | `/finance/collections` | fees | finance.read | planned | Money collected by day, method and currency (13.3) |
 | GET | `/day-closes` | fees | any of: day.close, finance.read | planned | End-of-day count history |
+| GET | `/portal-accounts` | core | portal.manage | yes | Parents or students with their sign-in status, optionally for one class (13.6.3) |
+| POST | `/guardians/:id/portal-invite` | parent_portal | portal.manage | yes | Invite one parent: code by SMS and on a sign-in slip (PRT-01, PRT-02, PRT-04) |
+| POST | `/sections/:id/parent-invites` | parent_portal | portal.manage | yes | Invite every parent of a class who has no account yet; returns sign-in slips (PRT-01, PRT-04) |
+| POST | `/students/:id/student-sign-in` | student_portal | portal.manage | yes | Make a student's sign-in slip (PRT-03, PRT-04) |
+| POST | `/sections/:id/student-sign-in` | student_portal | portal.manage | yes | Make sign-in slips for every student of a class who has no account yet (PRT-03) |
+| POST | `/guardian-links/:id/verify` | core | guardian.verify | yes | Confirm that this parent belongs to this student (STU-07) |
+| POST | `/guardian-links/:id/portal-access` | parent_portal | portal.manage | yes | Hide or show a child to one parent, with a reason when hiding (PRT-06) |
+| POST | `/portal-accounts/:id/disable` | core | portal.manage | yes | Turn off a parent or student account in this school |
+| POST | `/portal-accounts/:id/enable` | core | portal.manage | yes | Turn a parent or student account back on |
+| POST | `/portal/sign-out-everywhere` | portal | portal.account | yes | Sign out on all devices (PRT-08) |
 | GET | `/portal/students` | portal | portal.student.read | yes | My children (parent) or myself (student), with today's summary (PRT-11) |
 | GET | `/portal/students/:id/attendance` | portal | portal.attendance.read | yes | Each school day's status this year (13.6.2) |
 | GET | `/portal/students/:id/results` | portal | portal.results.read | yes | Released grades only, after the release delay (13.6.2, PRT-12, T25) |
 | GET | `/portal/students/:id/statement` | portal | portal.fees.read | yes | Bills, payments and balance per currency (13.6.2) |
-| GET | `/portal/students/:id/report-cards` | portal | portal.report_cards.read | planned | Released report cards (13.6.2) |
-| GET | `/portal/report-cards/:id/pdf` | portal | portal.report_cards.read | planned | Download a report card, logged (PRT-09) |
+| GET | `/portal/students/:id/report-cards` | portal | portal.report_cards.read | yes | The student's report cards: made by the system once all grades for a term are released (13.6.2, D59) |
+| GET | `/portal/report-cards/:id` | portal | portal.report_cards.read | yes | One report card for printing at home; every opening is logged (PRT-09) |
 | GET | `/portal/receipts/:id/pdf` | portal | portal.fees.read | planned | Download a receipt, logged (PRT-09) |
 | GET | `/portal/students/:id/messages` | portal | portal.messages.read | planned | School messages, last 90 days (13.6.2) |
-| POST | `/portal/sign-out-everywhere` | portal | portal.account | planned | Sign out on all devices (PRT-08) |
-| GET | `/portal-accounts` | core | portal.manage | planned | Parent and student account status (13.6.3) |
-| POST | `/guardian-links/:id/portal-invite` | parent_portal | portal.manage | planned | Invite one parent by SMS (PRT-01) |
-| POST | `/sections/:id/parent-invites` | parent_portal | portal.manage | planned | Invite all parents of a section (PRT-01) |
-| POST | `/students/:id/student-sign-in` | student_portal | portal.manage | planned | Print a student's sign-in slip (PRT-03, PRT-04) |
-| POST | `/sections/:id/student-sign-in` | student_portal | portal.manage | planned | Print slips for a whole section (PRT-03) |
-| POST | `/student-guardians/:id/portal-access` | parent_portal | portal.manage | planned | Hide or show a child to one parent (PRT-06) |
-| POST | `/portal-accounts/:userId/disable` | core | portal.manage | planned | Disable a parent or student account |
 | GET | `/dashboard` | core | dashboard.read | yes | Which overview cards this user may see (13.2) |
 | GET | `/dashboard/:card` | core | dashboard.read | yes | One overview card; cards load independently (13.2) |
 | POST | `/exports` | core | data.export | planned | Full data export as a ZIP, built by the worker (EXP-01) |

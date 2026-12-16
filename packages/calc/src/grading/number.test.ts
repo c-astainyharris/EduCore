@@ -16,7 +16,7 @@ import {
   type AssessmentDef,
   type NumberScheme,
 } from "./number.js";
-import { suggestPromotion } from "./promotion.js";
+import { suggestPromotion, summerSchoolOutcome } from "./promotion.js";
 
 const scheme: NumberScheme = {
   ...DEFAULT_SCHEME,
@@ -138,10 +138,65 @@ describe("rank and report-card summary rows", () => {
     expect(columnSummary(sem1)).toEqual({ aggregate: 1058, average: "81.4" });
     expect(columnSummary([90, null, 80])).toEqual({ aggregate: 170, average: "85.0" });
   });
-  it("promotion suggestion (D08)", () => {
-    expect(suggestPromotion([toDec(75), toDec(80)], 70, false)).toBe("promote");
-    expect(suggestPromotion([toDec(75), toDec(65)], 70, false)).toBe("repeat");
-    expect(suggestPromotion([toDec(75)], 70, true)).toBe("graduate");
-    expect(suggestPromotion([toDec(75), null], 70, false)).toBeNull();
+  it("promotion follows the school's rules (D62)", () => {
+    const rules = { repeatBelowAverage: 70, redAllowed: 1, summerMaxRed: 3 };
+    const subj = (...d: (number | null)[]) => d.map((display, i) => ({ subjectId: `s${i}`, display }));
+    const go = (d: (number | null)[], avg: string | null, r = rules, last = false) =>
+      suggestPromotion({
+        coreYearly: subj(...d),
+        generalAverage: avg,
+        passMark: 70,
+        rules: r,
+        isGraduatingClass: last,
+      });
+    // Like the card the school sent: every yearly average 70 or more, general average 87.3.
+    expect(go([93, 79, 91, 85], "87.3")).toMatchObject({ suggestion: "promote", redSubjectIds: [] });
+    expect(go([93, 79], "86.0", rules, true).suggestion).toBe("graduate");
+    // One red mark is allowed by default; a school that allows none sends the student to summer school.
+    expect(go([93, 65, 91], "83.0")).toMatchObject({ suggestion: "promote", redSubjectIds: ["s1"] });
+    expect(go([93, 65, 91], "83.0", { ...rules, redAllowed: 0 })).toMatchObject({
+      suggestion: "conditional",
+      redSubjectIds: ["s1"],
+    });
+    // Two or three red marks: summer school in those subjects.
+    expect(go([66, 65, 91, 88], "77.5")).toMatchObject({
+      suggestion: "conditional",
+      redSubjectIds: ["s0", "s1"],
+      why: "summer_school",
+    });
+    // Four red marks, or a general average below 70: repeat.
+    expect(go([66, 65, 60, 69, 95, 99], "75.7").why).toBe("too_many_red");
+    expect(go([72, 70, 71, 66], "69.8")).toMatchObject({ suggestion: "repeat", why: "average_below" });
+    // A missing yearly result: no suggestion yet.
+    expect(go([93, null], null).suggestion).toBeNull();
+  });
+  it("summer school: promoted only if every subject reaches the pass mark", () => {
+    expect(summerSchoolOutcome([75, 70], 70, false)).toBe("promote");
+    expect(summerSchoolOutcome([75, 69], 70, false)).toBe("repeat");
+    expect(summerSchoolOutcome([80], 70, true)).toBe("graduate");
+    expect(summerSchoolOutcome([80, null], 70, false)).toBeNull();
+  });
+});
+
+describe("class position (D58)", () => {
+  it("ranks the mean of unrounded subject values; ties share; anyone missing a subject is not ranked", async () => {
+    const { classPositions, toDec } = await import("./number.js");
+    const r = classPositions({
+      ann: [toDec("80.50"), toDec("90.00")], // 85.25
+      ben: [toDec("85.25"), toDec("85.25")], // 85.25, ties with ann
+      cee: [toDec("70.00"), toDec("71.00")], // 70.50
+      dee: [toDec("99.00"), null],
+    });
+    expect(r.ann!.position).toBe(1);
+    expect(r.ben!.position).toBe(1);
+    expect(r.cee!.position).toBe(2);
+    expect(r.dee).toEqual({ mean: null, position: null });
+    expect(r.ann!.mean!.toFixed(2)).toBe("85.25");
+  });
+  it("date ranges overlap on a shared day, and an open end counts as still there", async () => {
+    const { overlaps } = await import("./number.js");
+    expect(overlaps("2026-09-07", "2026-10-16", "2026-10-16", "2026-11-27")).toBe(true);
+    expect(overlaps("2026-09-07", "2026-10-15", "2026-10-16", "2026-11-27")).toBe(false);
+    expect(overlaps("2026-12-01", null, "2026-09-07", "2027-01-29")).toBe(true);
   });
 });

@@ -48,11 +48,11 @@ function NavList({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () =
 }
 
 export function AppShell() {
-  const { me, can, feature } = useSession();
+  const { me, can, canWholeSchool, feature } = useSession();
   const [open, setOpen] = useState(false);
   const online = useOnline();
   const location = useLocation();
-  const groups = filterNav(SCHOOL_NAV, can, feature);
+  const groups = filterNav(SCHOOL_NAV, can, feature, canWholeSchool);
   return (
     <div className="min-h-screen lg:pl-72">
       <a

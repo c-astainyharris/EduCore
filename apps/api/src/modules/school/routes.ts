@@ -21,6 +21,13 @@ const settingsSchema = z
       .optional(),
     students_see_fees: z.boolean().optional(),
     portal_release_delay_hours: z.number().int().min(0).max(72).optional(),
+    /** D53: print Conduct and Progress rows on report cards (default on). */
+    report_card_conduct_rows: z.boolean().optional(),
+    /** ATT-09: a class with no roll by this time shows on the daily report (default 10:00). */
+    roll_due_by: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .optional(),
     reason: z.string().trim().min(5).max(300),
   })
   .strict();

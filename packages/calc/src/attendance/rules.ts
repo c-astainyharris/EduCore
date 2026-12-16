@@ -47,3 +47,46 @@ export function countStatuses(
   for (const s of statuses) if (s in out) out[s as keyof typeof out]++;
   return out;
 }
+
+/** School days from `from` to `to` (inclusive), weekends and days off left out (13.3). */
+export function schoolDaysBetween(
+  from: string,
+  to: string,
+  year: { startsOn: string; endsOn: string },
+  daysOff: ReadonlySet<string>,
+): string[] {
+  const out: string[] = [];
+  for (let n = dayNumber(from); n <= dayNumber(to); n++) {
+    const d = new Date(n * 86_400_000).toISOString().slice(0, 10);
+    if (isSchoolDay(d, year, daysOff)) out.push(d);
+  }
+  return out;
+}
+
+/**
+ * Present rate in percent, one decimal: late counts as present; excused and absent do not.
+ * Null when no roll was taken.
+ */
+export function presentRate(c: Record<"present" | "absent" | "late" | "excused", number>): string | null {
+  const taken = c.present + c.absent + c.late + c.excused;
+  if (taken === 0) return null;
+  return (Math.round(((c.present + c.late) * 1000) / taken) / 10).toFixed(1);
+}
+
+/**
+ * ATT-09: students absent on at least `threshold` of the last school days given
+ * (default 3 of the last 10). Excused days do not count.
+ */
+export function repeatedAbsences(
+  lastSchoolDays: readonly string[],
+  absentDates: ReadonlyMap<string, readonly string[]>,
+  threshold = 3,
+): { studentId: string; days: number }[] {
+  const window = new Set(lastSchoolDays);
+  const out: { studentId: string; days: number }[] = [];
+  for (const [studentId, dates] of absentDates) {
+    const days = new Set(dates.filter((d) => window.has(d))).size;
+    if (days >= threshold) out.push({ studentId, days });
+  }
+  return out.sort((a, b) => b.days - a.days);
+}

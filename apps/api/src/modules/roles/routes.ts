@@ -20,7 +20,7 @@ import { planned, route, type RequestCtx, type RouteDef } from "../../http/regis
 
 const MAX_SCHOOL_ROLES = 30;
 
-async function roleGrants(ctx: RequestCtx, roleIds: string[]) {
+export async function roleGrants(ctx: RequestCtx, roleIds: string[]) {
   const roles = await ctx.tx.roles.findMany({ where: { id: { in: roleIds } } });
   const perms = await ctx.tx.rolePermissions.findMany({ where: { role_id: { in: roleIds } } });
   return roles.map((r) => ({
@@ -153,6 +153,7 @@ export const rolesRoutes: RouteDef[] = [
                 membershipId: m.id,
                 name: m.display_name,
                 status: m.status,
+                isYou: m.user_id === ctx.user!.id,
                 roles: ids.map((id) => {
                   const r = roles.find((x) => x.id === id);
                   return { id, code: r?.code ?? null, name: r?.name ?? "" };
@@ -185,7 +186,7 @@ export const rolesRoutes: RouteDef[] = [
       const isOwner = ctx.membership!.roleCodes.includes("owner");
       for (const w of wanted) {
         if (w.role.code === "student" || w.role.code === "parent") throw new AppError("INVALID_STATE");
-        const check = canAssignRole(ctx.perms, { grants: w.grants }, isOwner);
+        const check = canAssignRole(ctx.perms, { grants: w.grants, code: w.role.code }, isOwner);
         if (!check.ok)
           throw new AppError("ROLE_ESCALATION", {
             details: { role: w.role.name, permission: check.permission },
@@ -229,22 +230,6 @@ export const rolesRoutes: RouteDef[] = [
       return { body: { ok: true } };
     },
   }),
-  planned("post", "/staff", "core", "user.manage", "Add a staff member by phone (STF-01, STF-02)"),
-  planned("patch", "/staff/:id", "core", "user.manage", "Change a staff member's name"),
-  planned(
-    "post",
-    "/staff/:id/disable",
-    "core",
-    "user.manage",
-    "Disable a staff member and revoke sessions (STF-07)",
-  ),
-  planned(
-    "post",
-    "/staff/:id/reset-code",
-    "core",
-    "user.manage",
-    "Issue a one-time password reset code (AUTH-07)",
-  ),
   planned("patch", "/roles/:id", "custom_roles", "role.manage", "Change a school role (STF-04)"),
   planned("post", "/roles/:id/archive", "custom_roles", "role.manage", "Archive a school role (5.1)"),
   planned("put", "/roles/:id/label", "core", "school.settings.manage", "Change a role's display label (D47)"),

@@ -1,6 +1,8 @@
 import * as M from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, LogOut, Repeat } from "lucide-react";
+import { ChevronDown, LogOut, MonitorSmartphone, Repeat } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "@/services/api";
 import { t } from "@/words";
 import { useSession } from "@/services/session";
 import { useSignOutGuard } from "@/offline/useSignOutGuard";
@@ -9,6 +11,13 @@ export function UserMenu() {
   const { me } = useSession();
   const navigate = useNavigate();
   const { requestSignOut, guard } = useSignOutGuard();
+  const qc = useQueryClient();
+  // PRT-08: end every session of this parent or student, on every phone and computer.
+  const signOutEverywhere = async () => {
+    await api.post("/portal/sign-out-everywhere").catch(() => undefined);
+    qc.clear();
+    navigate("/sign-in", { replace: true });
+  };
   if (!me) return null;
   const initials = me.user.fullName
     .split(" ")
@@ -44,6 +53,15 @@ export function UserMenu() {
               >
                 <Repeat className="h-4 w-4" aria-hidden />
                 {t("nav.switchSchool")}
+              </M.Item>
+            ) : null}
+            {me.portalRole ? (
+              <M.Item
+                onSelect={() => void signOutEverywhere()}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-muted"
+              >
+                <MonitorSmartphone className="h-4 w-4" aria-hidden />
+                {t("auth.signOutEverywhere")}
               </M.Item>
             ) : null}
             <M.Item

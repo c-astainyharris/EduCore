@@ -9,6 +9,9 @@ PostgreSQL 16. One database, one schema (`public`) for school data plus `pgboss`
 | `20261214000001_init` | Extensions (`pg_trgm`, `unaccent`, `btree_gist`, `pgcrypto`), 32 enum types, 71 tables, composite foreign keys, partial unique indexes, `immutable_unaccent()` for name search. |
 | `20261214000002_security` | Grants for the three roles, RLS enabled **and forced** on 60 school tables, policies, triggers that protect money and released grades, and `SECURITY DEFINER` platform functions. |
 | `20261214000003_reference_data` | System and built-in roles with fixed IDs, their permissions, plans and plan features (generated from `packages/shared` by `scripts/generate-reference-data-sql.ts`). |
+| `20261215000001_account_codes` | One-time staff set-up and reset codes (`account_codes`), hashed, no RLS (like `sessions`: used before sign-in), never deletable by the app role. |
+| `20261216000001_comment_one_per_term` | Unique index on `comments (student_id, scope, scope_id, kind)`: one teacher remark per student per period and one principal remark per semester (RES-09). Index only; no data changed. |
+| `20261216000002_summer_school` | New table `summer_school_results` (one mark per student, year and subject; 0–100), forced RLS like every school table, no delete for the app role. New table only. |
 
 Rules for new migrations:
 - Add a new folder with a later timestamp; never edit an applied migration (the runner stores a SHA-256 checksum and refuses a changed file).

@@ -15,8 +15,13 @@ export function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Six-digit numeric code for set-up and reset codes. */
+/** Numeric code for set-up and reset codes (8 digits by default), without modulo bias. */
 export function numericCode(digits = 8): string {
-  const buf = randomBytes(digits);
-  return Array.from(buf, (b) => (b % 10).toString()).join("");
+  let out = "";
+  while (out.length < digits) {
+    for (const b of randomBytes(digits * 2)) {
+      if (b < 250 && out.length < digits) out += String(b % 10); // 250 = 25 × 10: every digit equally likely
+    }
+  }
+  return out;
 }

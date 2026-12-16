@@ -24,10 +24,10 @@ import { withIdempotency } from "../../http/idempotency.js";
 import { isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { QUEUES } from "../../jobs/queue.js";
-import { teacherSectionIds } from "../students/routes.js";
+import { sectionLabels, teacherSectionIds } from "../students/routes.js";
 
 /** Sections the user may take attendance for: all (principal, VP) or own (class teacher). */
-async function allowedSections(ctx: RequestCtx): Promise<"all" | string[]> {
+export async function allowedSections(ctx: RequestCtx): Promise<"all" | string[]> {
   const scope = widestScope(ctx.perms, "attendance.mark");
   if (scope === "all") return "all";
   return teacherSectionIds(ctx.tx, ctx.membership!.id);
@@ -242,6 +242,11 @@ export const attendanceRoutes: RouteDef[] = [
         where: { id: { in: enr.map((e) => e.student_id) } },
         select: { id: true, first_name: true, last_name: true, admission_number: true },
       });
+      // Same class names as everywhere else: "Grade 7A" when Grade 7 has several sections.
+      const labels = await sectionLabels(
+        ctx.tx,
+        sections.map((s) => s.id),
+      );
       return {
         body: {
           data: sections
@@ -253,7 +258,7 @@ export const attendanceRoutes: RouteDef[] = [
                 .sort((a, b) => a.last_name.localeCompare(b.last_name));
               return {
                 id: s.id,
-                label: `${c.name}${s.name === "A" && sections.filter((x) => x.class_id === c.id).length === 1 ? "" : s.name}`,
+                label: labels.get(s.id) ?? c.name,
                 classSequence: c.sequence,
                 roster: roster.map((r) => ({
                   id: r.id,
@@ -333,21 +338,6 @@ export const attendanceRoutes: RouteDef[] = [
     "attendance.mark",
     "Change a past roll with a reason (ATT-05)",
   ),
-  planned(
-    "get",
-    "/attendance/reports/daily",
-    "attendance",
-    "attendance.mark",
-    "Daily attendance by section (13.3)",
-  ),
-  planned(
-    "get",
-    "/attendance/reports/student",
-    "attendance",
-    "attendance.mark",
-    "One student's attendance history (13.3)",
-  ),
-  planned("get", "/attendance/reports/monthly", "attendance", "attendance.mark", "Monthly summary (13.3)"),
 ];
 
 export { Prisma };

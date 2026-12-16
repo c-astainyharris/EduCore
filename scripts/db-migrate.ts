@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { need, ROOT, withDatabase } from "./lib/env.ts";
+import { need, ROOT, withDatabase, describeDbError } from "./lib/env.ts";
 
 const dbArg = process.argv.indexOf("--database");
 let url = need("MIGRATION_DATABASE_URL");
@@ -66,7 +66,7 @@ export async function migrate(connectionString: string, log = console.log): Prom
 
 if (process.argv[1]?.endsWith("db-migrate.ts")) {
   migrate(url).catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    console.error(describeDbError(e));
     process.exit(1);
   });
 }

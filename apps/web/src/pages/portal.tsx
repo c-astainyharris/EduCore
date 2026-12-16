@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Printer } from "lucide-react";
+import type { ReportCardData } from "@educore/pdf/browser";
 import type { Currency } from "@educore/shared";
 import { t } from "@/words";
 import { api } from "@/services/api";
@@ -14,6 +15,8 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Tabs } from "@/components/ui/tabs";
 import { Money } from "@/components/ui/money";
 import { DataTable } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { CardPrintDialog } from "./documents";
 
 interface Child {
   id: string;
@@ -89,7 +92,7 @@ export function PortalHomePage() {
   );
 }
 
-type Tab = "attendance" | "results" | "fees";
+type Tab = "attendance" | "results" | "cards" | "fees";
 
 export function PortalStudentPage() {
   const { id = "" } = useParams();
@@ -104,6 +107,7 @@ export function PortalStudentPage() {
   const tabs: { key: Tab; label: string }[] = [];
   if (feature("attendance")) tabs.push({ key: "attendance", label: t("nav.attendance") });
   if (feature("grades")) tabs.push({ key: "results", label: t("nav.results") });
+  if (feature("report_cards")) tabs.push({ key: "cards", label: t("nav.reportCards") });
   if (showFees) tabs.push({ key: "fees", label: t("nav.fees") });
   const active = tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key;
   return (
@@ -127,6 +131,7 @@ export function PortalStudentPage() {
         <Tabs tabs={tabs} value={active} onChange={setTab}>
           {active === "attendance" ? <PortalAttendance id={id} /> : null}
           {active === "results" ? <PortalResults id={id} /> : null}
+          {active === "cards" ? <PortalCards id={id} /> : null}
           {active === "fees" ? <PortalFees id={id} /> : null}
         </Tabs>
       ) : (
@@ -202,6 +207,62 @@ function PortalResults({ id }: { id: string }) {
           },
         ]}
       />
+    </Card>
+  );
+}
+
+/** The student's report cards: there once every grade for the term is sent in and released. Print at home. */
+function PortalCards({ id }: { id: string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: ["portal-cards", id],
+    queryFn: () =>
+      api.get<{ data: { id: string; term: string; reference: string; version: number; issuedOn: string }[] }>(
+        `/portal/students/${id}/report-cards`,
+      ),
+  });
+  const card = useQuery({
+    queryKey: ["portal-card", open],
+    queryFn: () => api.get<{ snapshot: ReportCardData }>(`/portal/report-cards/${open}`),
+    enabled: !!open,
+  });
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  if (!q.data!.data.length)
+    return (
+      <Card>
+        <EmptyState title={t("cards.none")} />
+      </Card>
+    );
+  return (
+    <Card>
+      <ul className="divide-y divide-surface-line">
+        {q.data!.data.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <span>
+              <span className="font-semibold">{c.term}</span>
+              <span className="block font-mono text-xs text-ink-soft">
+                {c.reference} · {c.issuedOn}
+              </span>
+            </span>
+            <Button
+              size="sm"
+              icon={<Printer className="h-4 w-4" aria-hidden />}
+              onClick={() => setOpen(c.id)}
+            >
+              {t("cards.print")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {open ? (
+        <CardPrintDialog
+          title={t("cards.print")}
+          snapshot={card.data?.snapshot}
+          error={card.error}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </Card>
   );
 }

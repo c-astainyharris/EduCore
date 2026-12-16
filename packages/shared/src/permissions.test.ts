@@ -66,12 +66,19 @@ describe("SOD-06 no escalation", () => {
       reason: "PORTAL_ONLY",
     });
   });
-  it("principal cannot give the Owner role; owner can give Principal only if holding all its powers", () => {
+  it("principal cannot give the Owner role, or a role with powers the principal lacks (SOD-06)", () => {
     expect(canAssignRole(principal, role("owner"), false)).toMatchObject({ ok: false });
     expect(canAssignRole(principal, role("registrar"), false)).toEqual({ ok: true });
     expect(canAssignRole(principal, role("finance_officer"), false)).toMatchObject({
       ok: false,
       reason: "NOT_HELD",
     });
+  });
+  it("the owner may give any role, and staff managers may always give the Teacher role (D54)", () => {
+    const owner = resolvePermissions([role("owner")]);
+    expect(canAssignRole(owner, role("finance_officer"), true)).toEqual({ ok: true });
+    expect(canAssignRole(principal, role("teacher"), false)).toEqual({ ok: true });
+    const registrar = resolvePermissions([role("registrar")]);
+    expect(canAssignRole(registrar, role("principal"), false)).toMatchObject({ ok: false });
   });
 });

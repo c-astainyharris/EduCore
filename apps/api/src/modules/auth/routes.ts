@@ -1,6 +1,8 @@
 // Sign-in, sessions and MFA (spec 6.1: AUTH-01 to AUTH-11).
 import { setContext, type Tx } from "@educore/db";
 import {
+  activateSchema,
+  smsResetSchema,
   activeSchoolSchema,
   hasPermission,
   loginSchema,
@@ -11,10 +13,11 @@ import {
 } from "@educore/shared";
 import { z } from "zod";
 import { AppError } from "../../http/errors.js";
-import { route, planned, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { loadAccess, loadFeatures } from "../../http/pipeline.js";
 import { hit, peek } from "../../security/rateLimit.js";
-import { verifyPassword } from "../../security/passwords.js";
+import { hashPassword, isWeakPassword, verifyPassword } from "../../security/passwords.js";
+import { CODE_HOURS, CODE_MAX_ATTEMPTS, codeMatches, createAccountCode } from "../staff/codes.js";
 import { decryptSecret, encryptSecret, newTotpSecret, otpauthUri, verifyTotp } from "../../security/mfa.js";
 import { randomToken, sha256 } from "../../security/tokens.js";
 
@@ -300,6 +303,153 @@ const me = route({
   },
 });
 
+/**
+ * Redeem a one-time code and choose a password (STF-02 set-up, AUTH-07 reset).
+ * Public: the person is not signed in yet. Wrong codes count against the code (5 tries) and the IP.
+ * Every answer for a wrong person, code or expired code is the same CODE_INVALID.
+ */
+const activate = route({
+  method: "post",
+  path: "/auth/activate",
+  feature: "public",
+  permission: "public",
+  body: activateSchema,
+  summary: "Choose a password with a one-time set-up or reset code (STF-02, AUTH-07)",
+  handler: async (ctx, { body }) => {
+    const { db, now, env } = ctx.services;
+    const ipKey = `code-fail-ip:${ctx.ip}`;
+    if ((await peek(db, ipKey, LOCK_MINUTES * 60)) >= 20) throw new AppError("RATE_LIMITED");
+    const fail = async () => {
+      await hit(db, ipKey, LOCK_MINUTES * 60);
+      return new AppError("CODE_INVALID");
+    };
+
+    const id = normaliseIdentifier(body.identifier);
+    const user =
+      id.kind === "phone"
+        ? await db.users.findFirst({ where: { phone: id.value } })
+        : id.kind === "email"
+          ? await db.users.findFirst({ where: { email: { equals: id.value, mode: "insensitive" } } })
+          : await db.users.findFirst({ where: { student_number: id.value } });
+    const open = user
+      ? await db.accountCodes.findFirst({
+          where: { user_id: user.id, used_at: null, revoked_at: null, expires_at: { gt: now() } },
+        })
+      : null;
+    if (!user || user.status !== "active" || !open) throw await fail();
+
+    if (!codeMatches(user.id, body.code, open.code_hash, env.SESSION_PEPPER)) {
+      const attempts = open.attempts + 1;
+      await db.accountCodes.update({
+        where: { id: open.id },
+        data: attempts >= CODE_MAX_ATTEMPTS ? { attempts, revoked_at: now() } : { attempts },
+      });
+      throw await fail();
+    }
+    // Checked only after the code is right, so a guesser learns nothing from the password rules.
+    if (isWeakPassword(body.password, [...user.full_name.split(/\s+/), user.phone?.slice(-7) ?? ""]))
+      throw new AppError("PASSWORD_WEAK");
+
+    const passwordHash = await hashPassword(body.password);
+    await db.$transaction(async (tx) => {
+      // Claim the code first: two requests with the same code cannot both succeed.
+      const claimed = await tx.accountCodes.updateMany({
+        where: { id: open.id, used_at: null, revoked_at: null },
+        data: { used_at: now() },
+      });
+      if (claimed.count !== 1) throw new AppError("CODE_INVALID");
+      await tx.users.update({
+        where: { id: user.id },
+        data: { password_hash: passwordHash, failed_attempts: 0, locked_until: null },
+      });
+      // A new password signs the person out everywhere (AUTH-07).
+      await tx.sessions.updateMany({
+        where: { user_id: user.id, revoked_at: null },
+        data: { revoked_at: now() },
+      });
+      await setContext(tx, { userId: user.id, schoolId: open.issued_school_id });
+      // The school's record of a parent or student invitation shows it was used (13.6.3).
+      await tx.portalInvites.updateMany({
+        where: { user_id: user.id, used_at: null },
+        data: { used_at: now() },
+      });
+      await tx.auditLogs.create({
+        data: {
+          id: uuidv7(),
+          school_id: open.issued_school_id,
+          actor_user_id: user.id,
+          action: open.purpose === "setup" ? "auth.account_set_up" : "auth.password_reset",
+          target_type: "user",
+          target_id: user.id,
+          ip: ctx.ip,
+          user_agent: ctx.userAgent.slice(0, 300),
+          request_id: ctx.requestId,
+        },
+      });
+    });
+    return { body: { ok: true, purpose: open.purpose } };
+  },
+});
+
+/**
+ * AUTH-10: a parent who forgot their password asks for a code by SMS. The answer is always the
+ * same, so it never tells anyone whether a phone number has an account. Staff do not use this:
+ * their principal gives them a new code (they hold more powers, often with a security code).
+ */
+const smsReset = route({
+  method: "post",
+  path: "/auth/reset/sms-request",
+  feature: "public",
+  permission: "public",
+  body: smsResetSchema,
+  summary: "Parent asks for a password code by SMS; same answer for every number (AUTH-10)",
+  handler: async (ctx, { body }) => {
+    const { db, now } = ctx.services;
+    if ((await hit(db, `sms-reset-ip:${ctx.ip}`, 3600)) > 10) throw new AppError("RATE_LIMITED");
+    const perPhone = await hit(db, `sms-reset-phone:${body.phone}`, 3600);
+    const user = await db.users.findFirst({ where: { phone: body.phone } });
+    if (perPhone > 3 || !user || user.status !== "active") return { body: { ok: true } };
+    await db.$transaction(async (tx) => {
+      await setContext(tx, { userId: user.id });
+      const memberships = await tx.schoolMemberships.findMany({
+        where: { user_id: user.id, status: "active" },
+      });
+      for (const m of memberships) {
+        await setContext(tx, { schoolId: m.school_id });
+        const school = await tx.schools.findUnique({ where: { id: m.school_id } });
+        if (!school || school.status !== "active") continue;
+        const access = await loadAccess(tx, m.id, now());
+        const parentOnly = access.roleCodes.length > 0 && access.roleCodes.every((c) => c === "parent");
+        if (!parentOnly) continue;
+        await createAccountCode(tx, ctx.services, {
+          userId: user.id,
+          schoolId: school.id,
+          schoolName: school.name,
+          issuedBy: user.id,
+          purpose: "reset",
+          hours: CODE_HOURS.sms,
+          sms: { phone: user.phone, word: "sms.passwordCode" },
+        });
+        await tx.auditLogs.create({
+          data: {
+            id: uuidv7(),
+            school_id: school.id,
+            actor_user_id: user.id,
+            action: "auth.sms_code_requested",
+            target_type: "user",
+            target_id: user.id,
+            ip: ctx.ip,
+            user_agent: ctx.userAgent.slice(0, 300),
+            request_id: ctx.requestId,
+          },
+        });
+        return;
+      }
+    });
+    return { body: { ok: true } };
+  },
+});
+
 export const authRoutes: RouteDef[] = [
   login,
   mfaEnroll,
@@ -316,13 +466,6 @@ export const authRoutes: RouteDef[] = [
     summary: "Change own password (AUTH-02)",
     implemented: false,
   }),
-  planned("post", "/auth/reset/redeem", "public", "public", "Redeem a one-time reset code (AUTH-07)"),
-  planned(
-    "post",
-    "/auth/activate",
-    "public",
-    "public",
-    "Parent or student first sign-in with a set-up code (PRT-02, PRT-03)",
-  ),
-  planned("post", "/auth/reset/sms-request", "public", "public", "Parent password code by SMS (AUTH-10)"),
+  activate,
+  smsReset,
 ];

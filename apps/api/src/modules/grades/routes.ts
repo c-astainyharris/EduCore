@@ -23,9 +23,23 @@ import {
 } from "@educore/shared";
 import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
-import { idParam } from "../../http/params.js";
+import { idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
+import { classReportRoutes } from "./classReports.js";
+import { promotionRoutes } from "./promotions.js";
+import { broadsheetXlsx, buildResults, refreshSemesterAndYear, resultsQuery } from "./results.js";
+import {
+  cardForPrint,
+  cardStatus,
+  issueCard,
+  requireWholeSchool,
+  studentsInClassForTerm,
+  termName,
+  termsOfSheet,
+  type IssueOutcome,
+} from "./reportCards.js";
+import { isUsable } from "@educore/shared";
 
 type Gradesheet = NonNullable<Awaited<ReturnType<RequestCtx["tx"]["gradesheets"]["findUnique"]>>>;
 
@@ -78,6 +92,8 @@ const listQuery = z
   .strict();
 
 export const gradesRoutes: RouteDef[] = [
+  ...classReportRoutes,
+  ...promotionRoutes,
   route({
     method: "get",
     path: "/gradesheets",
@@ -393,51 +409,154 @@ export const gradesRoutes: RouteDef[] = [
       "Release: compute and store results, freeze grades; never by the teacher who entered them (RES-05, SOD-02)",
     handler: async (ctx, { params, body }) => {
       const gs = await loadSheet(ctx, idParam(params));
-      if (gs.status !== "submitted") throw new AppError("INVALID_STATE");
-      let selfApproved = false;
-      if (gs.teacher_user_id === ctx.user!.id) {
-        selfApproved = await selfApprovalAllowed(
-          ctx.tx,
-          ctx.school!.settings,
-          "grades.release",
-          ctx.user!.id,
-          ctx.services.now(),
-        );
-        if (!selfApproved) throw new AppError("SELF_RELEASE");
-        if (!body.reason)
-          throw new AppError("VALIDATION_FAILED", {
-            fields: { reason: "A reason is needed for a one-person release" },
-          });
-      }
-      if (gs.type === "period") await storePeriodResults(ctx, gs);
-      await ctx.tx.gradesheets.update({
-        where: { id: gs.id },
-        data: {
-          status: "released",
-          released_by: ctx.user!.id,
-          released_at: ctx.services.now(),
-          self_approved: selfApproved,
-          version: { increment: 1 },
-        },
-      });
-      await event(ctx, gs.id, "release", body.reason ?? null);
-      await audit(ctx, {
-        action: "gradesheet.release",
-        targetType: "gradesheet",
-        targetId: gs.id,
-        reason: body.reason ?? null,
-        selfApproved,
-      });
+      const selfApproved = await releaseSheet(ctx, gs, body.reason ?? null);
       return { body: { status: "released", selfApproved } };
     },
   }),
-  planned(
-    "post",
-    "/gradesheets/release-section",
-    "grades",
-    "grades.release",
-    "Release every checked gradesheet of a section (RES-05)",
-  ),
+  route({
+    method: "post",
+    path: "/gradesheets/release-section",
+    feature: "grades",
+    permission: "grades.release",
+    body: z.object({ sectionId: uuid, periodId: uuid.optional(), semesterId: uuid.optional() }).strict(),
+    summary:
+      "Release every gradesheet of a class that is waiting; ones the releaser entered are left for someone else (RES-05)",
+    handler: async (ctx, { body }) => {
+      const waiting = await ctx.tx.gradesheets.findMany({
+        where: {
+          section_id: body.sectionId,
+          status: "submitted",
+          ...(body.periodId ? { period_id: body.periodId } : {}),
+          ...(body.semesterId ? { semester_id: body.semesterId } : {}),
+        },
+        orderBy: { created_at: "asc" },
+      });
+      let released = 0;
+      const skipped: { id: string; reason: "self_release" }[] = [];
+      for (const gs of waiting) {
+        if (gs.teacher_user_id === ctx.user!.id) {
+          skipped.push({ id: gs.id, reason: "self_release" }); // one at a time, with a reason (D39)
+          continue;
+        }
+        await releaseSheet(ctx, gs, null);
+        released++;
+      }
+      return { body: { released, skipped } };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/results",
+    feature: "grades",
+    permission: { anyOf: ["grades.release", "report.read"] },
+    query: resultsQuery,
+    summary:
+      "Results of a class for a period, semester or year: marks, averages, position (RES-05, RES-08, 11.4)",
+    handler: async (ctx, { query }) => ({ body: await buildResults(ctx, query) }),
+  }),
+  route({
+    method: "get",
+    path: "/report-cards",
+    feature: "report_cards",
+    permission: "report.read",
+    query: resultsQuery,
+    summary:
+      "Report cards of a class for a period, semester or year; school-wide staff only, never teachers (RES-07, D59)",
+    handler: async (ctx, { query }) => {
+      requireWholeSchool(ctx);
+      const term = { scope: query.scope, scopeId: query.scopeId };
+      const students = await studentsInClassForTerm(ctx, query.sectionId, term);
+      const rows = [];
+      for (const st of students) {
+        const status = await cardStatus(ctx, st.id, term);
+        const card = await ctx.tx.reportCards.findFirst({
+          where: { student_id: st.id, scope: term.scope, scope_id: term.scopeId },
+          orderBy: { version: "desc" },
+        });
+        rows.push({
+          studentId: st.id,
+          name: [st.first_name, st.middle_name, st.last_name].filter(Boolean).join(" "),
+          admissionNumber: st.admission_number,
+          state: status.state,
+          missing: status.missing,
+          card: card
+            ? {
+                id: card.id,
+                reference: card.reference,
+                version: card.version,
+                issuedOn: isoDay(card.released_at),
+              }
+            : null,
+        });
+      }
+      return { body: { termName: await termName(ctx, term), rows } };
+    },
+  }),
+  route({
+    method: "post",
+    path: "/report-cards/batch",
+    feature: "report_cards",
+    permission: "report.read",
+    body: resultsQuery,
+    summary:
+      "Make or update the report cards of a class; complete students only; old versions kept (RES-07, 11.6)",
+    handler: async (ctx, { body }) => {
+      requireWholeSchool(ctx);
+      const term = { scope: body.scope, scopeId: body.scopeId };
+      const counts: Record<IssueOutcome, number> = {
+        made: 0,
+        new_version: 0,
+        unchanged: 0,
+        not_complete: 0,
+        not_enrolled: 0,
+      };
+      for (const st of await studentsInClassForTerm(ctx, body.sectionId, term))
+        counts[await issueCard(ctx, st.id, term)]++;
+      await audit(ctx, {
+        action: "report_card.batch",
+        targetType: "section",
+        targetId: body.sectionId,
+        diff: { ...term, ...counts },
+      });
+      return { body: counts };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/report-cards/:id",
+    feature: "report_cards",
+    permission: "report.read",
+    summary: "One report card for printing, from its stored snapshot, with its versions (11.6)",
+    handler: async (ctx, { params }) => {
+      requireWholeSchool(ctx);
+      const { snapshot, versions } = await cardForPrint(ctx, idParam(params));
+      return {
+        body: {
+          snapshot,
+          versions: versions.map((v) => ({ id: v.id, version: v.version, issuedOn: isoDay(v.released_at) })),
+        },
+      };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/broadsheets",
+    feature: "report_cards",
+    permission: "report.read",
+    query: resultsQuery,
+    summary: "Grade list (broadsheet) of a class as an Excel file; the screen prints the PDF (RES-07)",
+    handler: async (ctx, { query }) => {
+      const d = await buildResults(ctx, query);
+      return {
+        body: null,
+        file: {
+          data: await broadsheetXlsx(ctx.school!.name, d),
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          filename: `Broadsheet ${d.classLabel} ${d.scopeName} ${d.yearName.replace("/", "-")}.xlsx`,
+        },
+      };
+    },
+  }),
   planned(
     "put",
     "/gradesheets/:id/ratings",
@@ -482,41 +601,6 @@ export const gradesRoutes: RouteDef[] = [
     "Approve grades from the old school (RES-11, SOD-01)",
   ),
   planned(
-    "put",
-    "/students/:id/comments",
-    "grades",
-    { anyOf: ["grades.enter", "grades.release"] },
-    "Teacher and principal comments (RES-09)",
-  ),
-  planned(
-    "put",
-    "/students/:id/period-marks",
-    "grades",
-    "grades.enter",
-    "Conduct and progress per period (proposed D53)",
-  ),
-  planned(
-    "get",
-    "/report-cards",
-    "report_cards",
-    "report.read",
-    "A student's report cards and versions (RES-07, 11.6)",
-  ),
-  planned(
-    "post",
-    "/report-cards/batch",
-    "report_cards",
-    "report.read",
-    "Report cards for a whole section, built by the worker (RES-07)",
-  ),
-  planned(
-    "get",
-    "/broadsheets",
-    "report_cards",
-    "report.read",
-    "Grade list for a section, PDF and XLSX (RES-07)",
-  ),
-  planned(
     "get",
     "/students/:id/transcript",
     "transcripts",
@@ -524,6 +608,75 @@ export const gradesRoutes: RouteDef[] = [
     "Transcript for years recorded in EduCore (RES-07)",
   ),
 ];
+
+/**
+ * Release one submitted gradesheet: SOD-02 check, period results, then semester and year
+ * results for the students on it once every piece is released (RES-05, RES-08).
+ */
+async function releaseSheet(ctx: RequestCtx, gs: Gradesheet, reason: string | null): Promise<boolean> {
+  if (gs.status !== "submitted") throw new AppError("INVALID_STATE");
+  let selfApproved = false;
+  if (gs.teacher_user_id === ctx.user!.id) {
+    selfApproved = await selfApprovalAllowed(
+      ctx.tx,
+      ctx.school!.settings,
+      "grades.release",
+      ctx.user!.id,
+      ctx.services.now(),
+    );
+    if (!selfApproved) throw new AppError("SELF_RELEASE");
+    if (!reason)
+      throw new AppError("VALIDATION_FAILED", {
+        fields: { reason: "A reason is needed for a one-person release" },
+      });
+  }
+  if (gs.type === "period") await storePeriodResults(ctx, gs);
+  await ctx.tx.gradesheets.update({
+    where: { id: gs.id },
+    data: {
+      status: "released",
+      released_by: ctx.user!.id,
+      released_at: ctx.services.now(),
+      self_approved: selfApproved,
+      version: { increment: 1 },
+    },
+  });
+  if (gs.type === "period" || gs.type === "exam") {
+    const semesterId =
+      gs.semester_id ??
+      (await ctx.tx.markingPeriods.findUniqueOrThrow({ where: { id: gs.period_id! } })).semester_id;
+    const assessments = await ctx.tx.assessments.findMany({
+      where: { gradesheet_id: gs.id },
+      select: { id: true },
+    });
+    const scored = await ctx.tx.assessmentScores.findMany({
+      where: { assessment_id: { in: assessments.map((a) => a.id) } },
+      select: { student_id: true },
+      distinct: ["student_id"],
+    });
+    const scheme = await ctx.tx.gradingSchemes.findUniqueOrThrow({ where: { id: gs.scheme_id } });
+    await refreshSemesterAndYear(ctx, {
+      subjectId: gs.subject_id,
+      semesterId,
+      studentIds: scored.map((x) => x.student_id),
+      schemeId: scheme.id,
+      def: { ...DEFAULT_SCHEME, ...(scheme.definition as unknown as Partial<NumberScheme>) } as NumberScheme,
+    });
+    // The system makes report cards for students whose term is now complete (RES-05, D59).
+    if (isUsable(ctx.features, "report_cards"))
+      for (const term of await termsOfSheet(ctx, gs))
+        for (const x of scored) await issueCard(ctx, x.student_id, term);
+  }
+  await event(ctx, gs.id, "release", reason);
+  await audit(ctx, {
+    action: "gradesheet.release",
+    targetType: "gradesheet",
+    targetId: gs.id,
+    reason,
+    selfApproved,
+  });
+  return selfApproved;
+}
 
 /** Number grading for one period gradesheet (11.4), stored per student at release. */
 async function storePeriodResults(ctx: RequestCtx, gs: Gradesheet) {

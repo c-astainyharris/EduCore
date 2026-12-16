@@ -8,7 +8,7 @@ test("a roll taken without internet is kept on the phone and sent when back onli
 }) => {
   await signIn(page, "0770000020");
   await expect(page.getByRole("heading", { name: /Good day, Samuel/ })).toBeVisible();
-  await page.locator("aside").getByRole("link", { name: words["nav.attendance"] }).click();
+  await page.locator("aside").getByRole("link", { name: words["nav.attendance"], exact: true }).click();
   await expect(page.getByRole("radiogroup").first()).toBeVisible();
 
   await context.setOffline(true);

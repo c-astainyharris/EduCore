@@ -67,6 +67,15 @@ const STATUS: Record<string, { variant: keyof typeof tone; icon: typeof Circle }
   submit: { variant: "info", icon: Clock },
   return: { variant: "warning", icon: RotateCcw },
   release: { variant: "success", icon: CheckCircle2 },
+  active: { variant: "success", icon: CheckCircle2 },
+  disabled: { variant: "neutral", icon: XCircle },
+  not_invited: { variant: "neutral", icon: Circle },
+  invited: { variant: "info", icon: Clock },
+  code_expired: { variant: "warning", icon: Clock },
+  transferred: { variant: "neutral", icon: Circle },
+  withdrawn: { variant: "neutral", icon: Circle },
+  graduated: { variant: "success", icon: CheckCircle2 },
+  deceased: { variant: "neutral", icon: Circle },
 };
 
 /** Status is never shown by colour alone: every badge has an icon and words (16.2). */

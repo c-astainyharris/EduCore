@@ -1,4 +1,5 @@
 // API entry point. Usage: pnpm dev:api (development) or pnpm start:api (after build).
+import "./load-dotenv.js";
 import { pino } from "pino";
 import { createPrisma, setRootPrisma } from "@educore/db";
 import { loadEnv } from "./config/env.js";
