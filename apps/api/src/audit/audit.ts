@@ -28,6 +28,8 @@ export async function audit(ctx: RequestCtx, entry: AuditEntry, schoolId = ctx.s
       user_agent: ctx.userAgent.slice(0, 300),
       request_id: ctx.requestId,
       self_approved: entry.selfApproved ?? false,
+      // PLAT-05: everything done under support access carries the grant.
+      support_grant_id: ctx.supportGrantId ?? null,
     },
   });
 }

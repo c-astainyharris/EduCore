@@ -9,6 +9,7 @@ import { Logo } from "@/components/Logo";
 import { cn } from "@/components/ui/cn";
 import { useOnline } from "@/hooks/useOnline";
 import { UserMenu } from "./UserMenu";
+import { SupportBanner } from "@/components/SupportBanner";
 import { SyncIndicator } from "@/offline/SyncIndicator";
 
 function NavList({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () => void }) {
@@ -108,6 +109,7 @@ export function AppShell() {
           </button>
           <UserMenu />
         </div>
+        <SupportBanner />
         {!online ? (
           <div className="flex items-center gap-2 bg-warning-soft px-4 py-2 text-sm font-medium text-warning-ink sm:px-6">
             <WifiOff className="h-4 w-4" aria-hidden /> {t("app.offlineBanner")}

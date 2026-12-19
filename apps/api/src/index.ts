@@ -1,4 +1,5 @@
 // API entry point. Usage: pnpm dev:api (development) or pnpm start:api (after build).
+import { initErrorReporting } from "@educore/observability";
 import "./load-dotenv.js";
 import { pino } from "pino";
 import { createPrisma, setRootPrisma } from "@educore/db";
@@ -21,6 +22,13 @@ async function main() {
     log.warn("JOBS_ENABLED=false: background jobs are recorded in memory only");
     jobs = new MemoryQueue();
   }
+  // Error reporting, scrubbed of personal details (D70); off without ERROR_TRACKING_DSN.
+  initErrorReporting({
+    dsn: env.ERROR_TRACKING_DSN,
+    service: "api",
+    environment: env.NODE_ENV,
+    release: process.env.RELEASE,
+  });
   const app = createApp(createServices(env, db, jobs, log));
   const server = app.listen(env.API_PORT, () =>
     log.info(`EduCore API listening on http://localhost:${env.API_PORT}/api/v1`),

@@ -8,9 +8,11 @@ import {
   loginSchema,
   mfaSchema,
   requiresMfa,
+  t,
   uuidv7,
   type Permission,
 } from "@educore/shared";
+import { audit } from "../../audit/audit.js";
 import { z } from "zod";
 import { AppError } from "../../http/errors.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
@@ -20,6 +22,7 @@ import { hashPassword, isWeakPassword, verifyPassword } from "../../security/pas
 import { CODE_HOURS, CODE_MAX_ATTEMPTS, codeMatches, createAccountCode } from "../staff/codes.js";
 import { decryptSecret, encryptSecret, newTotpSecret, otpauthUri, verifyTotp } from "../../security/mfa.js";
 import { randomToken, sha256 } from "../../security/tokens.js";
+import { siteSchoolId } from "../../http/site.js";
 
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
@@ -142,10 +145,17 @@ const login = route({
     }
     await db.users.update({ where: { id: user.id }, data: { failed_attempts: 0, locked_until: null } });
 
-    const memberships = await listMemberships(ctx.tx, user.id, now());
+    const all = await listMemberships(ctx.tx, user.id, now());
+    // D72: on a school's address, only that school counts. A suspended school says so; anyone who
+    // is not a member gets the same answer as a wrong password, so the page reveals nobody.
+    const siteSchool = siteSchoolId(ctx.site);
+    if (ctx.site.kind === "suspended") throw new AppError("SCHOOL_SUSPENDED");
+    const memberships = siteSchool ? all.filter((m) => m.schoolId === siteSchool) : all;
+    if (siteSchool && memberships.length === 0) throw new AppError("UNAUTHENTICATED");
     if (memberships.length === 0 && !user.is_super_admin) throw new AppError("UNAUTHENTICATED");
-    const needsMfa = user.is_super_admin || memberships.some((m) => m.requiresMfa);
-    const portal = !user.is_super_admin && memberships.length > 0 && memberships.every((m) => m.portalOnly);
+    const superAdmin = user.is_super_admin && !siteSchool;
+    const needsMfa = superAdmin || memberships.some((m) => m.requiresMfa);
+    const portal = !superAdmin && memberships.length > 0 && memberships.every((m) => m.portalOnly);
     const active = memberships.length === 1 ? memberships[0]!.schoolId : null;
 
     const { token, session } = await sessions.create({
@@ -154,6 +164,7 @@ const login = route({
       state: needsMfa ? "mfa_pending" : "active",
       mfaVerified: false,
       isPortal: portal,
+      siteSchoolId: siteSchool,
       ip: ctx.ip,
       userAgent: ctx.userAgent,
     });
@@ -205,7 +216,10 @@ const mfa = route({
     if ((await peek(db, `mfa-fail:${session.user_id}`, 15 * 60)) >= 10) throw new AppError("RATE_LIMITED");
     const user = await db.users.findUniqueOrThrow({ where: { id: session.user_id } });
     if (!user.mfa_secret_enc) throw new AppError("MFA_REQUIRED");
-    const secret = decryptSecret(user.mfa_secret_enc, env.MFA_ENCRYPTION_KEY);
+    const secret = decryptSecret(user.mfa_secret_enc, [
+      env.MFA_ENCRYPTION_KEY,
+      env.MFA_ENCRYPTION_KEY_PREVIOUS,
+    ]);
     if (!verifyTotp(secret, body.code)) {
       await hit(db, `mfa-fail:${session.user_id}`, 15 * 60);
       throw new AppError("UNAUTHENTICATED");
@@ -236,6 +250,9 @@ const activeSchool = route({
   body: activeSchoolSchema,
   summary: "Choose the school for this session; issues a new session ID (AUTH-06)",
   handler: async (ctx, { body }) => {
+    // D72: a session made on a school's address stays with that school.
+    const bound = ctx.session!.site_school_id;
+    if (bound && body.schoolId !== bound) throw new AppError("NOT_FOUND");
     const m = await ctx.tx.schoolMemberships.findFirst({
       where: { user_id: ctx.user!.id, school_id: body.schoolId, status: "active" },
     });
@@ -244,6 +261,55 @@ const activeSchool = route({
       active_school_id: body.schoolId,
     });
     ctx.setSessionCookie(token);
+    return { body: { ok: true, csrfToken: session.csrf_token } };
+  },
+});
+
+/**
+ * AUTH-02, AUTH-09: change your own password. The current password is needed; 5 wrong tries in
+ * 15 minutes stop further tries. Every other device is signed out; this one gets a new session ID.
+ */
+const changePassword = route({
+  method: "post",
+  path: "/auth/password",
+  feature: "core",
+  permission: "signed_in",
+  body: z.object({ current: z.string().min(1).max(256), next: z.string().min(1).max(256) }).strict(),
+  summary: "Change own password; other devices are signed out (AUTH-02, AUTH-09)",
+  handler: async (ctx, { body }) => {
+    const { db } = ctx.services;
+    const user = await db.users.findUniqueOrThrow({ where: { id: ctx.user!.id } });
+    if ((await hit(db, `password-change:${user.id}`, 900)) > 5) throw new AppError("RATE_LIMITED");
+    if (!(await verifyPassword(user.password_hash, body.current)))
+      throw new AppError("VALIDATION_FAILED", { fields: { current: t("account.currentWrong") } });
+    if (body.next === body.current)
+      throw new AppError("VALIDATION_FAILED", { fields: { next: t("account.sameAsCurrent") } });
+    if (
+      isWeakPassword(body.next, [
+        ...user.full_name.split(/\s+/),
+        user.phone?.slice(-7) ?? "",
+        user.student_number ?? "",
+      ])
+    )
+      throw new AppError("PASSWORD_WEAK");
+
+    await db.users.update({ where: { id: user.id }, data: { password_hash: await hashPassword(body.next) } });
+    await db.sessions.updateMany({
+      where: { user_id: user.id, revoked_at: null, id: { not: ctx.session!.id } },
+      data: { revoked_at: new Date() },
+    });
+    const { token, session } = await ctx.services.sessions.rotate(ctx.session!, {});
+    ctx.setSessionCookie(token);
+    // Recorded in the active school, or the person's first school when none is chosen yet.
+    const schoolId =
+      ctx.school?.id ??
+      (
+        await db.schoolMemberships.findFirst({
+          where: { user_id: user.id, status: "active" },
+          orderBy: { created_at: "asc" },
+        })
+      )?.school_id;
+    await audit(ctx, { action: "auth.password_change", targetType: "user", targetId: user.id }, schoolId);
     return { body: { ok: true, csrfToken: session.csrf_token } };
   },
 });
@@ -271,9 +337,18 @@ const me = route({
     const memberships = await ctx.tx.schoolMemberships.findMany({
       where: { user_id: ctx.user!.id, status: "active" },
     });
-    const schools = await ctx.tx.schools.findMany({
+    const schoolRows = await ctx.tx.schools.findMany({
       where: { id: { in: memberships.map((m) => m.school_id) } },
       select: { id: true, name: true, code: true },
+    });
+    // Each school's own address (D72), so the menu can link to it.
+    const addresses = await ctx.tx.schoolDomains.findMany({
+      where: { school_id: { in: schoolRows.map((r) => r.id) }, is_primary: true, status: "active" },
+      select: { school_id: true, label: true },
+    });
+    const schools = schoolRows.map((r) => {
+      const label = addresses.find((a) => a.school_id === r.id)?.label;
+      return { ...r, address: label ? ctx.services.sites.addressOf(label) : null };
     });
     let permissions: Permission[] = [];
     let features = ctx.features;
@@ -298,6 +373,18 @@ const me = route({
         permissionScopes: scopes,
         features,
         schools,
+        // Where this session lives (D72): the platform address, or one school's address.
+        site: { kind: ctx.site.kind, schoolId: ctx.session!.site_school_id },
+        // Read-only support access by the EduCore team (D71): the web app shows a banner.
+        support: ctx.supportGrantId
+          ? {
+              grantId: ctx.supportGrantId,
+              expiresAt:
+                (
+                  await ctx.tx.supportGrants.findUnique({ where: { id: ctx.supportGrantId } })
+                )?.expires_at?.toISOString() ?? null,
+            }
+          : null,
       },
     };
   },
@@ -337,6 +424,9 @@ const activate = route({
         })
       : null;
     if (!user || user.status !== "active" || !open) throw await fail();
+    // D72: on a school's address, only that school's codes work.
+    const siteSchool = siteSchoolId(ctx.site);
+    if (siteSchool && open.issued_school_id !== siteSchool) throw await fail();
 
     if (!codeMatches(user.id, body.code, open.code_hash, env.SESSION_PEPPER)) {
       const attempts = open.attempts + 1;
@@ -414,7 +504,10 @@ const smsReset = route({
       const memberships = await tx.schoolMemberships.findMany({
         where: { user_id: user.id, status: "active" },
       });
+      const siteSchool = siteSchoolId(ctx.site);
       for (const m of memberships) {
+        // D72: on a school's address, only a membership in that school gets a code.
+        if (siteSchool && m.school_id !== siteSchool) continue;
         await setContext(tx, { schoolId: m.school_id });
         const school = await tx.schools.findUnique({ where: { id: m.school_id } });
         if (!school || school.status !== "active") continue;
@@ -457,15 +550,7 @@ export const authRoutes: RouteDef[] = [
   activeSchool,
   logout,
   me,
-  route({
-    method: "post",
-    path: "/auth/password",
-    feature: "core",
-    permission: "signed_in",
-    body: z.object({ current: z.string(), next: z.string() }).strict(),
-    summary: "Change own password (AUTH-02)",
-    implemented: false,
-  }),
+  changePassword,
   activate,
   smsReset,
 ];

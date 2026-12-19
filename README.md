@@ -89,8 +89,15 @@ pnpm dev:web
 
 Or all at once: `pnpm dev`.
 
-- Web app: http://localhost:5173
+- Web app (platform address: EduCore team, and sign-in with the school chooser): http://localhost:5173
+- Sample Hope Academy's own address, with its sign-in branding: http://sha.localhost:5173
+- Riverside Model School's own address: http://rms.localhost:5173
 - API: http://localhost:4000/api/v1/healthz
+
+Each school has its own web address (D72, `docs/domain-management.md`). On a school's address only
+that school's members can sign in. Chrome, Edge and Firefox open `*.localhost` on this computer
+without any set-up. If yours does not, add `127.0.0.1 sha.localhost rms.localhost` to your hosts
+file.
 
 ### Development accounts (made-up people)
 
@@ -113,6 +120,8 @@ Some accounts ask for a **security code**. Get the current code with `pnpm dev:c
 | `SHA-2026-0013` | Peter W. Doe | Student, Grade 10. Use **Student sign in**. | No |
 | `0770000060` | Thomas G. Yarkpawolo | Owner, Riverside Model School (RMS, Standard plan) | Yes |
 | `0770000061` | Annie B. Freeman | Teacher, RMS | No |
+
+**School addresses and branding:** as the owner, open *Sign-in page* under Set-up to choose the layout, colour, welcome text and logo; the preview shows the result. As the EduCore team, the Schools page shows each school's address and can change it or turn it off. `pnpm ops:domains-report` lists schools with no working address.
 
 **Adding real staff:** sign in as the owner, open *Staff and roles* and choose *Add staff*. EduCore shows a one-time set-up code and sends it by SMS (with `SMS_PROVIDER=console` the SMS only goes to the worker log). The new person opens *Set up account* on the sign-in page, types their phone, the code and a new password.
 
@@ -162,6 +171,10 @@ To use Chrome that is already installed instead of downloading Chromium: PowerSh
 | Command | What it does |
 |---|---|
 | `pnpm db:reset` | Drops and rebuilds the development database, then seeds it. Refused in production. |
+| `pnpm ops:backup` | Nightly encrypted backup to the backup bucket (D68; `docs/runbooks/backups.md`). |
+| `pnpm ops:restore-drill` | Monthly restore test (T11): restores the newest backup into a new database and checks it. |
+| `pnpm ops:backup-keys <folder>` | Makes the backup key pair. The private key stays off the server. |
+| `pnpm ops:rotate-mfa-key` | Re-encrypts staff security-code secrets with a new key (D70; `docs/runbooks/rotate-secrets.md`). |
 | `pnpm db:status` | Shows applied migrations (Prisma). |
 | `pnpm db:schema:sync` | Rewrites `prisma/schema.prisma` from the database after a new migration. Then run `pnpm db:generate`. |
 | `pnpm docs:routes` | Prints the API route list (used for `docs/api-routes.md`). |
@@ -180,7 +193,7 @@ pnpm start:api
 pnpm start:worker
 ```
 
-Serve `apps/web/dist` as static files and forward `/api` to the API (same origin). Set `NODE_ENV=production`, `COOKIE_SECURE=true`, a new `SESSION_PEPPER` and `MFA_ENCRYPTION_KEY`, and real database passwords. Do not run `pnpm db:seed` in production (it refuses anyway).
+For a real server use the images and Caddy set-up in `deploy/` and follow `docs/runbooks/deploy-and-rollback.md` (backups, monitoring and the other runbooks are next to it). Without Docker: serve `apps/web/dist` as static files with the headers in `deploy/Caddyfile`, and forward `/api` to the API (same origin). Set `NODE_ENV=production`, `COOKIE_SECURE=true`, a new `SESSION_PEPPER` and `MFA_ENCRYPTION_KEY`, and real database passwords. Do not run `pnpm db:seed` in production (it refuses anyway).
 
 For receipt and report-card PDFs the worker machine needs Chromium: `pnpm --filter @educore/pdf exec playwright install --with-deps chromium` (or set `PDF_BROWSER_CHANNEL=chrome` where Google Chrome is installed).
 

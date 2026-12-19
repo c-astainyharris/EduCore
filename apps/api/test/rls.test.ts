@@ -4,6 +4,7 @@ import { adminSql } from "./helpers.js";
 
 const GLOBAL_WITH_SCHOOL_ID = new Set([
   "support_grants",
+  "school_domains", // D72: looked up before any school is known; public addresses only
   "platform_audit_logs",
   "roles",
   "role_permissions",
@@ -21,7 +22,7 @@ describe("row-level security catalog (T2)", () => {
     const missing = rows.filter(
       (r) =>
         !(r.relrowsecurity && r.relforcerowsecurity) &&
-        !["support_grants", "platform_audit_logs"].includes(r.relname),
+        !["support_grants", "platform_audit_logs", "school_domains"].includes(r.relname),
     );
     expect(missing.map((r) => r.relname)).toEqual([]);
     for (const t of ["idempotency_keys", "document_counters", "roles", "role_permissions"]) {

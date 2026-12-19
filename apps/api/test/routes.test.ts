@@ -16,8 +16,14 @@ describe("route registry (T12)", () => {
     const keys = ROUTES.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
   });
-  it("only health and sign-in routes are public", () => {
+  it("only health, sign-in and the sign-in page's site lookup are public", () => {
+    // D72: /site and /site/logo give the school's public sign-in branding, nothing else.
+    const allowed = new Set(["/healthz", "/readyz", "/site", "/site/logo"]);
     const pub = ROUTES.filter((r) => r.permission === "public").map((r) => r.path);
-    for (const p of pub) expect(p.startsWith("/auth/") || p === "/healthz" || p === "/readyz").toBe(true);
+    for (const p of pub) expect(p.startsWith("/auth/") || allowed.has(p), p).toBe(true);
+  });
+  it("only health checks and the site lookup answer on an unknown address (D72)", () => {
+    const anyHost = ROUTES.filter((r) => r.anyHost).map((r) => r.path).sort();
+    expect(anyHost).toEqual(["/healthz", "/readyz", "/site"]);
   });
 });

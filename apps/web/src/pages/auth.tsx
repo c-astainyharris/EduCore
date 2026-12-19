@@ -79,6 +79,7 @@ export function SignInPage({ variant = "staff" }: { variant?: Variant }) {
   return (
     <AuthLayout
       title={t(c.title)}
+      schoolTitle={variant === "staff" ? (school) => t("site.signInTo", { school }) : undefined}
       help={t(c.help)}
       footer={
         <div className="flex flex-col gap-2">

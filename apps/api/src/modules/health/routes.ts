@@ -6,6 +6,7 @@ export const healthRoutes: RouteDef[] = [
     path: "/healthz",
     feature: "public",
     permission: "public",
+    anyHost: true,
     summary: "Liveness",
     handler: async () => ({ body: { ok: true } }),
   }),
@@ -14,6 +15,7 @@ export const healthRoutes: RouteDef[] = [
     path: "/readyz",
     feature: "public",
     permission: "public",
+    anyHost: true,
     summary: "Readiness: database reachable",
     handler: async (ctx) => {
       await ctx.tx.$queryRaw`SELECT 1`;

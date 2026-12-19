@@ -20,6 +20,10 @@ export interface SessionRow {
   last_seen_at: Date;
   expires_at: Date;
   revoked_at: Date | null;
+  /** Set only for a super-admin inside a school under support access (PLAT-04; D71). */
+  support_grant_id: string | null;
+  /** The school whose address made this session; null for the platform address (D72). */
+  site_school_id: string | null;
 }
 
 export class SessionStore {
@@ -34,6 +38,8 @@ export class SessionStore {
     state: "mfa_pending" | "active";
     mfaVerified: boolean;
     isPortal: boolean;
+    /** The school of the address signed in on; null on the platform address (D72). */
+    siteSchoolId?: string | null;
     ip?: string;
     userAgent?: string;
   }): Promise<{ token: string; session: SessionRow }> {
@@ -49,6 +55,7 @@ export class SessionStore {
         mfa_verified: input.mfaVerified,
         csrf_token: randomToken(24),
         is_portal: input.isPortal,
+        site_school_id: input.siteSchoolId ?? null,
         expires_at: new Date(now + (input.isPortal ? PORTAL_ABSOLUTE_MS : STAFF_ABSOLUTE_MS)),
         ip: input.ip ?? null,
         user_agent: input.userAgent?.slice(0, 300) ?? null,
@@ -91,7 +98,13 @@ export class SessionStore {
         mfa_verified: changes.mfa_verified ?? old.mfa_verified,
         csrf_token: randomToken(24),
         is_portal: old.is_portal,
+        // A session never moves to another address (D72).
+        site_school_id: old.site_school_id,
         expires_at: old.expires_at,
+        support_grant_id:
+          changes.active_school_id !== undefined && changes.active_school_id !== old.active_school_id
+            ? null
+            : old.support_grant_id,
       },
     })) as SessionRow;
     return { token, session };

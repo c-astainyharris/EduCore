@@ -28,6 +28,10 @@ const roles = [
   },
 ];
 
+// Optional backup role (D68): read-only (pg_read_all_data) and BYPASSRLS, so a backup holds every
+// school's rows. Only `pnpm ops:backup` uses it. Created only when BACKUP_DATABASE_URL is set.
+const backupUrl = process.env.BACKUP_DATABASE_URL ? new URL(process.env.BACKUP_DATABASE_URL) : null;
+
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
@@ -41,6 +45,15 @@ async function main() {
       `${verb} ROLE ${ident(r.name)} LOGIN PASSWORD ${lit(r.password)} NOSUPERUSER ${r.extra}`,
     );
     console.log(`${verb === "CREATE" ? "Created" : "Updated"} role ${r.name}`);
+  }
+  if (backupUrl) {
+    const name = decodeURIComponent(backupUrl.username);
+    const exists = await root.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [name]);
+    await root.query(
+      `${exists.rowCount ? "ALTER" : "CREATE"} ROLE ${ident(name)} LOGIN PASSWORD ${lit(decodeURIComponent(backupUrl.password))} NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS`,
+    );
+    await root.query(`GRANT pg_read_all_data TO ${ident(name)}`);
+    console.log(`Backup role ${name} ready (read-only, sees every school)`);
   }
   const [owner, app, ro] = roles.map((r) => r.name) as [string, string, string];
   for (const db of dbNames) {
@@ -57,6 +70,10 @@ async function main() {
       await c.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
     }
     await c.query(`GRANT CONNECT ON DATABASE ${ident(db)} TO ${ident(app)}, ${ident(ro)}`);
+    if (backupUrl)
+      await c.query(
+        `GRANT CONNECT ON DATABASE ${ident(db)} TO ${ident(decodeURIComponent(backupUrl.username))}`,
+      );
     await c.query(`GRANT CREATE, USAGE ON SCHEMA public TO ${ident(owner)}`);
     await c.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
     await c.query(`CREATE SCHEMA IF NOT EXISTS pgboss AUTHORIZATION ${ident(app)}`);

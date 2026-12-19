@@ -63,12 +63,26 @@ async function main() {
     },
   );
   await seedSchoolOne(sha, superAdmin);
+  await branding(sha, {
+    template: "split",
+    color: "blue",
+    welcome_title: "Welcome to Sample Hope Academy",
+    welcome_message: "Staff, parents and students sign in here.",
+    show_motto: true,
+  });
 
   // ---- School 2: standard plan, used to show that schools never see each other ----
   const rms = await school("RMS", "Riverside Model School", "Bong", "Jorquelleh", "standard", superAdmin, {
     address: "Fictional Lane, Gbarnga, Bong County",
   });
   await seedSchoolTwo(rms);
+  await branding(rms, {
+    template: "banner",
+    color: "maroon",
+    welcome_title: "Riverside families, welcome",
+    welcome_message: null,
+    show_motto: false,
+  });
 
   console.log("\nDevelopment seed loaded. Password for every account:", DEV_PASSWORD);
   console.log("See README.md, 'Development accounts', for who is who.");
@@ -134,8 +148,36 @@ async function school(
       await tx.$executeRaw`SELECT platform_set_feature(${id}::uuid, ${f}, ${on.has(f) ? "on" : "off"}::feature_state, NULL::date, ${"Plan " + plan})`;
     }
   });
+  // Its own address (D72): the code in lower case, e.g. sha.localhost in development.
+  await db.schoolDomains.create({
+    data: {
+      id: uuidv7(),
+      school_id: id,
+      kind: "subdomain",
+      label: code.toLowerCase(),
+      status: "active",
+      is_primary: true,
+    },
+  });
   console.log(`School ${code}: ${name} (${plan} plan)`);
   return id;
+}
+
+/** Sign-in branding for a school (D72). The table has forced RLS, so the school context is set. */
+async function branding(
+  schoolId: string,
+  b: {
+    template: "classic" | "split" | "banner";
+    color: string;
+    welcome_title: string | null;
+    welcome_message: string | null;
+    show_motto: boolean;
+  },
+) {
+  await db.$transaction(async (tx) => {
+    await setContext(tx, { schoolId });
+    await tx.schoolBranding.create({ data: { school_id: schoolId, ...b } });
+  });
 }
 
 const ROLE = {

@@ -40,12 +40,18 @@
     "db:reset": "tsx scripts/db-reset.ts",
     "dev:code": "tsx scripts/dev-code.ts",
     "verify": "pnpm lint && pnpm check:words && pnpm typecheck && pnpm test && pnpm build",
-    "docs:routes": "tsx --conditions=development scripts/list-routes.ts"
+    "docs:routes": "tsx --conditions=development scripts/list-routes.ts",
+    "ops:backup": "tsx --conditions=development scripts/backup.ts",
+    "ops:restore-drill": "tsx --conditions=development scripts/restore-drill.ts",
+    "ops:backup-keys": "tsx --conditions=development scripts/backup-keys.ts",
+    "ops:rotate-mfa-key": "tsx --conditions=development scripts/rotate-mfa-key.ts",
+    "ops:domains-report": "tsx --conditions=development scripts/domains-report.ts"
   },
   "devDependencies": {
     "@educore/calc": "workspace:*",
     "@educore/db": "workspace:*",
     "@educore/shared": "workspace:*",
+    "@educore/storage": "workspace:*",
     "@eslint/js": "9.39.4",
     "@playwright/test": "1.66.0",
     "@types/node": "22.20.8",
@@ -70,7 +76,15 @@
       "@prisma/engines"
     ],
     "overrides": {
-      "@types/react": "18.3.28"
+      "@types/react": "18.3.28",
+      "exceljs>unzipper": "0.12.5",
+      "effect@<3.22.1": "3.22.6"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-mrhx-c7xc-m3w5",
+        "GHSA-x8j4-g9rr-8j87"
+      ]
     }
   }
 }

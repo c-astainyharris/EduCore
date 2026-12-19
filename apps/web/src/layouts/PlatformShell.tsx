@@ -1,6 +1,6 @@
 // EduCore team administration: separate from school navigation (6.3, prompt 24).
 import { NavLink, Outlet } from "react-router-dom";
-import { Building2, Package } from "lucide-react";
+import { Building2, LifeBuoy, Package } from "lucide-react";
 import { t } from "@/words";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/components/ui/cn";
@@ -28,6 +28,10 @@ export function PlatformShell() {
             <NavLink to="/platform/plans" className={link}>
               <Package className="h-4 w-4" aria-hidden />
               {t("nav.platformPlans")}
+            </NavLink>
+            <NavLink to="/platform/support" className={link}>
+              <LifeBuoy className="h-4 w-4" aria-hidden />
+              {t("nav.platformSupport")}
             </NavLink>
           </nav>
           <UserMenu />

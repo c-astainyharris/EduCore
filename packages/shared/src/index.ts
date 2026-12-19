@@ -8,3 +8,4 @@ export * from "./stages.js";
 export * from "./words/index.js";
 export * from "./words/check.js";
 export * from "./schemas/index.js";
+export * from "./domains.js";

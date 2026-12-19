@@ -30,6 +30,20 @@ This document lists the controls that are **built and tested** in this repositor
 | Spreadsheet import | Request bodies are limited to 1 MB, except `POST /imports` (7 MB, for a 5 MB file as base64); larger gives IMPORT_TOO_LARGE. Files over 5,000 rows are refused. The file is read as data only: formula cells are kept as their text and never run, and the rows-to-fix download uses the same CSV guard. Only principal, vice principal and registrar hold `import.run` | `app.ts`, `students/import.ts` | `import.test.ts` |
 | SMS delivery reports | No session or cookie. Orange: the address carries `SMS_WEBHOOK_TOKEN` (24+ characters, compared in constant time; wrong token → 404). Twilio: `X-Twilio-Signature` checked over `PUBLIC_API_URL` + path and the form fields (wrong → 403). Without the setting, the address does not exist. A report changes only the message whose provider id it names, inside that message's school; the lookup table holds ids only and rows can be written only inside their own school. Logs hold provider and ids, never phone numbers or text. Provider keys live only in the worker's environment | `messaging/webhooks.ts`, `packages/sms`, migration `…_sms_delivery` | `sms-delivery.test.ts`, `providers.test.ts` |
 | Files and download links | Private bucket; type read from the bytes (PDF, JPEG, PNG, XLSX only), size limits, SHA-256; keys carry no personal details; links made only after the route's permission check (staff permission, or the parent's own child for the portal, logged), valid 5 minutes, sent as attachments; local-store links are HMAC-signed and served with `nosniff`, `no-store` and a sandbox CSP; the local store is refused in production; uploaded files are marked not scanned and never shown in the browser | `packages/storage`, `files/links.ts` | `storage.test.ts`, `files.test.ts` |
+| Transport and headers | Caddy: TLS (automatic certificates), HTTP redirected, HSTS 1 year with subdomains, CSP `default-src 'self'; script-src 'self'` (no inline script), `frame-ancestors 'none'`, nosniff, `Referrer-Policy: same-origin`, X-Frame-Options DENY, Permissions-Policy, COOP; Server header removed | `deploy/Caddyfile` | `securityHeaders.spec.ts`, whole browser suite under the headers |
+| Backups | Taken by a read-only role that can see every school (needed for a complete backup), encrypted on the server with a public key; the private key is kept off the server; a second provider's bucket; changed or cut-off files refuse to open | `scripts/backup.ts`, `packages/storage/src/backup.ts` | `backup.test.ts`, restore test |
+| Ops check | Exists only when `MONITOR_TOKEN` is set; compared in constant time; answers counts and ages only (no school, person or text) | `health/ops.ts` | `ops.test.ts` |
+| Passwords | 10+ characters; 49,233 common passwords refused; zxcvbn-ts score at least 2 (also catches common words, names, patterns, Liberian place names and the person's own name and phone); Argon2id; changing one's password needs the current one, 5 tries per 15 minutes, signs out other devices and rotates the session | `security/passwords.ts`, `auth/routes.ts` | `account.test.ts`, `account.spec.ts` |
+| Security-code secrets | AES-256-GCM with a key label per secret; rotation reads the previous key and re-encrypts with `pnpm ops:rotate-mfa-key` | `security/mfa.ts`, `scripts/rotate-mfa-key.ts` | `account.test.ts` |
+| Error reports | Off unless `ERROR_TRACKING_DSN`; no request, cookies, user or IP; phones, emails and long tokens removed from all text; no tracing | `packages/observability` | `observability.test.ts` |
+| Support access | No standing access (D30): school pages answer 404 to a super-admin without a usable grant. Grants are asked with a reason, allowed only by the owner for 1–72 hours, usable only by the person who asked, end on time or when the owner ends them (sessions cleared at once). Under a grant every request is read-only (any non-GET is refused) and written to the school's audit log with the grant ID | `platform/support.ts`, `http/pipeline.ts` | `platform.test.ts`, `supportAccess.spec.ts` |
+| School suspension | Ends every session in the school, sign-in refused, every request refused; reason required; platform and school audit | `platform/admin.ts` | `platform.test.ts` |
+| School addresses (D72) | Only the `Host` header is read (forwarded-host headers ignored), normalised and checked label by label; unknown or malformed hosts answer `SITE_NOT_FOUND`; the address never grants access by itself; EduCore team routes only on the platform host | `http/site.ts`, pipeline step 0 | `domains.test.ts` |
+| Sign-in per school (D72) | On a school address, sign-in needs an active membership there (same answer as a wrong password otherwise); the session is tied to that school (`site_school_id`) and used only from that address; no school switching there; set-up codes and SMS reset limited to that school; cookies stay host-only | `auth/routes.ts`, `pipeline.ts` | `domains.test.ts` |
+| Sign-in branding (D72) | Approved layouts and colours only (no school HTML, CSS or script); text shown as text; forced RLS on `school_branding`; changes need `school.settings.manage` and a reason, and are audited | `school/branding.ts` | `domains.test.ts` |
+| Public logo (D72) | The only file served without sign-in: the PNG or JPEG named in the school's `logo_file_id`, found from the address (no file id in the request); type and size read from the bytes, at most 300 KB and 1024 × 1024; `nosniff`, `default-src 'none'` | `school/branding.ts` | `domains.test.ts` |
+| Custom domains (D72) | Off: the database refuses an active custom domain, the code constant is false, the route answers 501 | migration `…_school_domains` | `domains.test.ts` |
+| On-demand HTTPS (D72) | Caddy asks `/internal/tls/allowed` (not reachable through `/api`) before getting a certificate; only platform hosts and active school addresses are allowed; `strict_sni_host on` | `deploy/Caddyfile`, `http/site.ts` | `domains.test.ts` (the check); Caddy not run here |
 | Seed | Refuses `NODE_ENV=production`; fictional data only | `prisma/seed` | — |
 | Frontend | No secrets or `VITE_*` keys; service worker never caches API answers; offline data keyed by user and cleared on sign-out | `apps/web` | `sync.test.ts` |
 
@@ -39,16 +53,16 @@ This document lists the controls that are **built and tested** in this repositor
 
 ## 3. Planned (not built yet)
 
-- Changing your own password while signed in (AUTH-02) — the route answers 501.
 - Parent SMS codes are limited to 3 per phone and 10 per network address per hour.
 - SMS providers are built but not yet tested on the live Liberian networks (D66).
 - A parent changing their own sign-in number, with a code sent to the new number (D57).
-- EduCore support access grants (PLAT-04) and the support audit view.
-- File uploads to S3 with virus scanning and signed URLs (STU-05).
+- A screen for the school owner to read the support audit entries (they are in the activity log now).
+- Verified custom domains for schools (D72, `docs/domain-management.md` section 11).
+- Wildcard DNS, on-demand HTTPS and the Caddy changes for school addresses have not been run (D72).
+- Virus scanning for uploaded files (uploads are kept as not scanned and only offered back as downloads; D67).
 - Full data export with MFA and single-use links (EXP-01/02).
-- Re-encryption tool for MFA secrets; key rotation runbook.
-- A longer common-password list (currently a short built-in list).
-- Production reverse proxy configuration (TLS and the CSP header for the web app's static files) — in the roadmap, not in this repository yet.
+- The common-password list has 49,233 entries plus guessability scoring, not the 100,000 entries AUTH-02 names (D70).
+- The production images and Caddy have not been run yet (D68); two dependency advisories are accepted until 31 Jan 2027 (D69).
 
 ## 4. Reporting a problem
 

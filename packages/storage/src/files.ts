@@ -6,14 +6,16 @@ import type { FileStore } from "./stores.js";
 import { detectType, MAX_BYTES, MIME, type FileType } from "./types.js";
 
 /** What the file is for; part of its storage key, so keys never carry personal details. */
-export type FileKind = "receipt" | "report_card" | "import" | "import_errors";
+export type FileKind = "receipt" | "report_card" | "import" | "import_errors" | "logo";
 
 /**
  * generated: made by EduCore itself (receipts, report cards, error lists).
  * not_scanned: uploaded by a person; no malware scanner is set up yet, so it is only ever
  * offered back as a download to staff allowed to see it, never shown in the browser.
+ * image_checked: a school logo (D72): PNG or JPEG by its bytes, size and pixel limits checked.
+ * Shown only as an image on the school's sign-in page, with nosniff.
  */
-export type ScanStatus = "generated" | "not_scanned";
+export type ScanStatus = "generated" | "not_scanned" | "image_checked";
 
 export class FileRefused extends Error {
   constructor(readonly reason: "type" | "size") {

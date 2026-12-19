@@ -16,10 +16,13 @@ import { auditRoutes } from "./audit/routes.js";
 import { messagingRoutes } from "./messaging/routes.js";
 import { healthRoutes } from "./health/routes.js";
 import { fileRoutes } from "./files/links.js";
+import { schoolSupportRoutes } from "./platform/support.js";
+import { brandingRoutes, siteRoutes } from "./school/branding.js";
 
 /** The single route registry; checked by T12 (every route declares feature and permission). */
 export const ROUTES: RouteDef[] = [
   ...healthRoutes,
+  ...siteRoutes,
   ...authRoutes,
   ...platformRoutes,
   ...schoolRoutes,
@@ -36,4 +39,6 @@ export const ROUTES: RouteDef[] = [
   ...auditRoutes,
   ...messagingRoutes,
   ...fileRoutes,
+  ...schoolSupportRoutes,
+  ...brandingRoutes,
 ];

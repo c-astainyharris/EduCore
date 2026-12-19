@@ -8,6 +8,7 @@ EduCore Liberia is one multi-school web application. Every school's records live
 |---|---|
 | `apps/web` | React 18 + Vite + TypeScript + Tailwind PWA. Staff app, parent page, student page and EduCore team pages. Offline attendance in IndexedDB. |
 | `apps/api` | Node 22 + Express 5 JSON API under `/api/v1`. Every route is declared in one registry with its feature and permission. |
+| `packages/observability` | Error reporting to Sentry or similar, with personal details scrubbed (D70). |
 | `packages/storage` | File stores (S3-compatible bucket, local folder for development), 5-minute signed links, file type checks and the `files` record. |
 | `packages/sms` | SMS provider adapters (console, Orange Liberia, Twilio, fallback), sending rules, delivery-report parsing and Twilio signature check. |
 | `apps/worker` | pg-boss worker: SMS sending, receipt PDFs, feature grace expiry, clean-up of expired rows. |
@@ -33,6 +34,7 @@ Browser (PWA)  ──HTTPS──>  API (Express 5)  ──SQL as educore_app─�
    └── service worker caches the app shell only (never API answers)           └  S3 storage (planned)
 ```
 
+- Each school has its own address (`sha.educore.lr`), and the EduCore team uses the platform address. The API reads the `Host` header, finds the school (`apps/api/src/http/site.ts`), shows that school's branded sign-in page and ties new sessions to it. The address never grants access by itself (D72, `docs/domain-management.md`).
 - The browser talks only to its own origin. In development Vite proxies `/api` to port 4000. In production a reverse proxy serves `apps/web/dist` and forwards `/api` to the API.
 - The API keeps no state in memory between requests. Sessions, rate limits and idempotency keys live in PostgreSQL, so several API processes can run side by side.
 - Jobs are written with `pg-boss` **inside the same database transaction** as the business change (`db: { executeSql }` bound to the transaction). If the change rolls back, the job never exists. If the job exists, the change was saved.
@@ -41,7 +43,8 @@ Browser (PWA)  ──HTTPS──>  API (Express 5)  ──SQL as educore_app─�
 
 Every route goes through `createHandler()` in `apps/api/src/http/pipeline.ts`, in this order:
 
-1. **Session.** Read the `__Host-sid` (or `sid` in development) cookie. The database stores only a peppered SHA-256 of the token. Idle and absolute time-outs: staff 8 h / 7 days, parents and students 14 / 30 days.
+0. **Site (D72).** Normalise the `Host` header (forwarded-host headers are ignored) and resolve it to the platform, a school, a suspended school or nothing. An unknown host answers `SITE_NOT_FOUND` on every route except `GET /site`. EduCore team routes exist only on the platform host.
+1. **Session.** Read the `__Host-sid` (or `sid` in development) cookie. The database stores only a peppered SHA-256 of the token. Idle and absolute time-outs: staff 8 h / 7 days, parents and students 14 / 30 days. The session must belong to this address: its `site_school_id` must be the host's school (or empty on the platform host), otherwise the request has no session.
 2. **Transaction.** Open one transaction and set `app.user_id`. Until a school is set, RLS returns no school rows.
 3. **Membership.** Load the user's membership for the chosen school (policy `own_or_tenant` lets a user see their own memberships before `app.school_id` is set).
 4. **Tenant.** Set `app.school_id`. From here every query is limited to this school by RLS.
@@ -73,6 +76,19 @@ The worker sets `createSchema: false`; the `pgboss` schema is created by `pnpm d
 - The sync engine sends oldest first: applied or duplicate → removed; `VERSION_CONFLICT` → conflict list (keep mine / keep the saved one); 401 → wait for the same user to sign in; other 4xx → failed list, never retried; network or 5xx → back-off 5 s, 30 s, 2 min, 5 min.
 - Signing out with unsent rolls asks the user to confirm throwing them away. A different user on the same phone never sees another user's rosters or outbox.
 
-## 6. Configuration
+## 6. Production (D68)
+
+```
+browser ──HTTPS──▶ Caddy (web image: TLS, security headers, web app files)
+   app.educore.lr, *.educore.lr (on-demand certificates; asks the API /internal/tls/allowed)
+                     └─ /api/* ──▶ API (app image) ──▶ managed PostgreSQL 16 (point-in-time recovery)
+                                    worker (app image): SMS, PDFs, heartbeat ──▶ S3 bucket (files)
+nightly: backup (app image) ──encrypted dump──▶ second bucket      monitor ──▶ /api/v1/ops/status
+```
+
+Files: `deploy/Dockerfile`, `deploy/Caddyfile`, `deploy/compose.prod.yml`, `.github/workflows/ci.yml`.
+How to run it: `docs/runbooks`.
+
+## 7. Configuration
 
 All settings come from environment variables, validated by Zod at start-up (`apps/api/src/config/env.ts`). See `.env.example`. The web app has **no** secrets and no `VITE_*` variables.

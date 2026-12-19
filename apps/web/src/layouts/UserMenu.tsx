@@ -1,15 +1,23 @@
 import * as M from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, LogOut, MonitorSmartphone, Repeat } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ChevronDown, KeyRound, LogOut, MonitorSmartphone, Repeat } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { t } from "@/words";
+import { schoolUrl } from "@/hooks/useSite";
 import { useSession } from "@/services/session";
 import { useSignOutGuard } from "@/offline/useSignOutGuard";
 
 export function UserMenu() {
   const { me } = useSession();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Each shell has its own account page: staff /account, portal /p/account, platform /platform/account.
+  const accountPath = pathname.startsWith("/platform")
+    ? "/platform/account"
+    : pathname === "/p" || pathname.startsWith("/p/")
+      ? "/p/account"
+      : "/account";
   const { requestSignOut, guard } = useSignOutGuard();
   const qc = useQueryClient();
   // PRT-08: end every session of this parent or student, on every phone and computer.
@@ -46,7 +54,22 @@ export function UserMenu() {
             sideOffset={6}
             className="z-50 min-w-[220px] rounded-lg border border-surface-line bg-white p-1 shadow-pop"
           >
-            {me.schools.length > 1 ? (
+            {me.site?.kind === "school"
+              ? // On a school's own address (D72) the school cannot be switched: link to the others.
+                me.schools
+                  .filter((s) => s.id !== me.school?.id && s.address)
+                  .map((s) => (
+                    <M.Item
+                      key={s.id}
+                      onSelect={() => window.location.assign(schoolUrl(s.address!))}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-muted"
+                    >
+                      <Repeat className="h-4 w-4" aria-hidden />
+                      {t("site.otherSchool", { school: s.name })}
+                    </M.Item>
+                  ))
+              : null}
+            {me.site?.kind !== "school" && me.schools.length > 1 ? (
               <M.Item
                 onSelect={() => navigate("/choose-school")}
                 className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-muted"
@@ -55,6 +78,13 @@ export function UserMenu() {
                 {t("nav.switchSchool")}
               </M.Item>
             ) : null}
+            <M.Item
+              onSelect={() => navigate(accountPath)}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-muted"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden />
+              {t("account.changePassword")}
+            </M.Item>
             {me.portalRole ? (
               <M.Item
                 onSelect={() => void signOutEverywhere()}

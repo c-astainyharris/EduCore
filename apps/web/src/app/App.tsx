@@ -33,6 +33,9 @@ import { StaffPage } from "@/pages/staff";
 import { PortalAccountsPage } from "@/pages/portalAccounts";
 import { BillsPage, CheckingPage, FeeSetupPage } from "@/pages/bills";
 import { PortalHomePage, PortalStudentPage } from "@/pages/portal";
+import { AccountPage } from "@/pages/account";
+import { SupportAccessPage } from "@/pages/supportAccess";
+import { BrandingPage } from "@/pages/branding";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { homePath, Need, PlatformGate, PortalGate, SchoolGate } from "./guards";
 
@@ -44,6 +47,9 @@ const PlatformSchoolsPage = lazy(() =>
 );
 const PlatformPlansPage = lazy(() =>
   import("@/pages/platform").then((m) => ({ default: m.PlatformPlansPage })),
+);
+const PlatformSupportPage = lazy(() =>
+  import("@/pages/platform").then((m) => ({ default: m.PlatformSupportPage })),
 );
 const Lazy = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<Spinner />}>{children}</Suspense>
@@ -294,6 +300,23 @@ export function AppRoutes() {
         />
         <Route path="settings" element={<SettingsPage />} />
         <Route
+          path="setup/branding"
+          element={
+            <Need perm="school.settings.manage">
+              <BrandingPage />
+            </Need>
+          }
+        />
+        <Route path="account" element={<AccountPage />} />
+        <Route
+          path="support-access"
+          element={
+            <Need perm="support.grant">
+              <SupportAccessPage />
+            </Need>
+          }
+        />
+        <Route
           path="plan"
           element={
             <Need perm="plan.read">
@@ -314,6 +337,7 @@ export function AppRoutes() {
       >
         <Route index element={<PortalHomePage />} />
         <Route path="students/:id" element={<PortalStudentPage />} />
+        <Route path="account" element={<AccountPage />} />
       </Route>
 
       <Route
@@ -340,6 +364,15 @@ export function AppRoutes() {
             </Lazy>
           }
         />
+        <Route
+          path="support"
+          element={
+            <Lazy>
+              <PlatformSupportPage />
+            </Lazy>
+          }
+        />
+        <Route path="account" element={<AccountPage />} />
       </Route>
     </Routes>
   );

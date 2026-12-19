@@ -6,6 +6,7 @@ import type { Tx } from "@educore/db";
 import type { FeatureMap, Permission, PermissionSet, RouteFeature } from "@educore/shared";
 import type { SessionRow } from "../security/sessions.js";
 import type { Services } from "../services.js";
+import type { Site } from "./site.js";
 
 export type RoutePermission =
   | Permission
@@ -24,6 +25,8 @@ export interface SchoolInfo {
 
 export interface RequestCtx {
   requestId: string;
+  /** The site found from the Host header (D72). Chooses a sign-in page; never grants access. */
+  site: Site;
   ip: string;
   userAgent: string;
   session: SessionRow | null;
@@ -33,6 +36,8 @@ export interface RequestCtx {
   school: SchoolInfo | null;
   perms: PermissionSet;
   features: FeatureMap;
+  /** Set when a super-admin reads this school under support access (PLAT-05; D71). */
+  supportGrantId?: string | null;
   /** "parent" or "student" when the membership holds only portal roles. */
   portalRole: "parent" | "student" | null;
   /** The request transaction (tenant context already set). */
@@ -47,7 +52,7 @@ export interface RouteResult {
   status?: number;
   body: unknown;
   /** A file download instead of JSON. Never cached; the name is cleaned before sending. */
-  file?: { data: Buffer; contentType: string; filename: string };
+  file?: { data: Buffer; contentType: string; filename: string; inline?: boolean; cacheSeconds?: number };
 }
 
 export interface RouteDef<B extends ZodTypeAny = ZodTypeAny, Q extends ZodTypeAny = ZodTypeAny> {
@@ -57,6 +62,8 @@ export interface RouteDef<B extends ZodTypeAny = ZodTypeAny, Q extends ZodTypeAn
   permission: RoutePermission;
   body?: B;
   query?: Q;
+  /** Answers on any host, even an unknown one (health checks, the site lookup itself; D72). */
+  anyHost?: boolean;
   /** Requires the Idempotency-Key header (15.1). */
   idempotent?: boolean;
   /** Routes still to be built answer 501 NOT_IMPLEMENTED after every access check. */

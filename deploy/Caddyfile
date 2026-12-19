@@ -1,0 +1,70 @@
+# EduCore production web server (spec 15, 21; D68). Caddy gets and renews the TLS certificate
+# itself (Let's Encrypt), redirects HTTP to HTTPS, serves the web app and passes /api to the API.
+# Set EDUCORE_DOMAIN (the platform address, for example app.educore.lr), SCHOOL_BASE_DOMAIN (for
+# example educore.lr) and ACME_EMAIL in the environment.
+#
+# School addresses (D72, docs/domain-management.md section 10): *.SCHOOL_BASE_DOMAIN is served by the
+# same site. Each school address gets its own certificate the first time it is opened ("on demand"),
+# but only after the API's /internal/tls/allowed says it is a real school address. That check is
+# outside /api, so it is never reachable from the internet. strict_sni_host refuses a request whose
+# Host differs from the TLS name. Needs a wildcard DNS record *.SCHOOL_BASE_DOMAIN to this server.
+# Not yet run (Caddy cannot run in the build environment): try it on staging and record it in D72.
+#
+# The security headers below are also applied by the browser tests (E2E_HEADERS=deploy), so the
+# policy is tested against every screen before it ships. Keep one header per line.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://{$API_UPSTREAM:api:4000}/internal/tls/allowed
+	}
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+}
+
+{$EDUCORE_DOMAIN}, *.{$SCHOOL_BASE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	# Signed SMS delivery reports and the monitor check go to the API like everything under /api.
+	# The browser's Host header is passed through unchanged (Caddy's default): the API finds the
+	# school from it (D72) and ignores X-Forwarded-Host.
+	handle /api/* {
+		reverse_proxy {$API_UPSTREAM:api:4000} {
+			header_up X-Forwarded-Proto {scheme}
+			health_uri /api/v1/healthz
+			health_interval 15s
+		}
+	}
+
+	handle {
+		root * /srv/web
+		# Files with a content hash in their name never change: cache for a year.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		# The page itself and the offline service worker must always be checked for updates.
+		@fresh path / /index.html /sw.js /registerSW.js /manifest.webmanifest
+		header @fresh Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

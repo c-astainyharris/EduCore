@@ -7,36 +7,19 @@ import {
   featureCode,
   featureSwitchSchema,
   planAssignSchema,
-  planFeatures,
+  planCode,
   uuidv7,
   type FeatureMap,
   type FeatureState,
+  subdomainLabel,
 } from "@educore/shared";
 import { z } from "zod";
 import { AppError } from "../../http/errors.js";
 import { idParam } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
-
-async function platformAudit(
-  ctx: RequestCtx,
-  action: string,
-  schoolId: string | null,
-  target: string,
-  reason: string | null,
-  diff?: object,
-) {
-  await ctx.tx.platformAuditLogs.create({
-    data: {
-      id: uuidv7(),
-      admin_user_id: ctx.user!.id,
-      action,
-      school_id: schoolId,
-      target,
-      reason,
-      diff: diff as object | undefined,
-    },
-  });
-}
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { planFeatureMap, platformAudit, platformAdminRoutes } from "./admin.js";
+import { platformSupportRoutes } from "./support.js";
+import { addPrimarySubdomain, platformDomainRoutes } from "./domains.js";
 
 async function currentFeatures(ctx: RequestCtx, schoolId: string): Promise<FeatureMap> {
   const rows = await ctx.tx.$queryRaw<
@@ -64,7 +47,9 @@ const schoolCreate = z
     county: z.string().trim().min(2).max(60),
     district: z.string().trim().min(2).max(80),
     moeRegistrationNo: z.string().trim().max(60).optional(),
-    plan: z.enum(["basic", "standard", "full"]),
+    plan: planCode,
+    /** The school's address label (D72); the code in lower case when left out. */
+    subdomain: subdomainLabel.optional(),
   })
   .strict();
 
@@ -104,10 +89,13 @@ export const platformRoutes: RouteDef[] = [
           created_by: ctx.user!.id,
         },
       });
-      const features = planFeatures(body.plan);
+      const features = await planFeatureMap(ctx, body.plan);
       for (const f of FEATURE_CODES)
         await setFeature(ctx, id, f, features[f] ?? "off", null, `Plan ${body.plan}`);
-      await platformAudit(ctx, "school.create", id, body.code, null, { plan: body.plan });
+      const label = body.subdomain ?? body.code.toLowerCase();
+      await addPrimarySubdomain(ctx.tx, id, label, ctx.user!.id);
+      ctx.services.sites.clear();
+      await platformAudit(ctx, "school.create", id, body.code, null, { plan: body.plan, subdomain: label });
       return { status: 201, body: { id } };
     },
   }),
@@ -181,7 +169,7 @@ export const platformRoutes: RouteDef[] = [
     summary: "Assign a plan: writes its features into the school's switches (7.3)",
     handler: async (ctx, { params, body }) => {
       const schoolId = idParam(params);
-      const features = planFeatures(body.plan);
+      const features = await planFeatureMap(ctx, body.plan);
       for (const f of FEATURE_CODES)
         await setFeature(ctx, schoolId, f, features[f] ?? "off", null, body.reason);
       await ctx.tx.schools.update({ where: { id: schoolId }, data: { plan_code: body.plan } });
@@ -203,39 +191,14 @@ export const platformRoutes: RouteDef[] = [
           data: plans.map((p) => ({
             code: p.code,
             name: p.name,
+            isDefault: ["basic", "standard", "full"].includes(p.code),
             features: pf.filter((f) => f.plan_id === p.id).map((f) => f.feature),
           })),
         },
       };
     },
   }),
-  planned(
-    "post",
-    "/platform/schools/:id/suspend",
-    "platform",
-    "super_admin",
-    "Suspend a school and revoke its sessions (PLAT-03)",
-  ),
-  planned(
-    "post",
-    "/platform/schools/:id/reactivate",
-    "platform",
-    "super_admin",
-    "Reactivate a school (PLAT-03)",
-  ),
-  planned(
-    "post",
-    "/platform/schools/:id/owner",
-    "platform",
-    "super_admin",
-    "Create the first owner and a set-up code (PLAT-02)",
-  ),
-  planned(
-    "post",
-    "/platform/support-grants",
-    "platform",
-    "super_admin",
-    "Ask a school for time-limited support access (PLAT-04)",
-  ),
-  planned("post", "/platform/plans", "platform", "super_admin", "Create a plan"),
+  ...platformAdminRoutes,
+  ...platformSupportRoutes,
+  ...platformDomainRoutes,
 ];

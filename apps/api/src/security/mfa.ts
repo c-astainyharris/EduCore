@@ -1,6 +1,6 @@
 // TOTP (RFC 6238) and AES-256-GCM encryption of MFA secrets (AUTH-04, 18.1).
 // Implemented with node:crypto only: SHA-1, 30-second steps, 6 digits, ±1 step drift.
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -59,17 +59,53 @@ export function otpauthUri(secretB32: string, account: string): string {
   return `otpauth://totp/EduCore:${encodeURIComponent(account)}?secret=${secretB32}&issuer=EduCore&digits=6&period=30`;
 }
 
+/** A short label for a key (first 8 hex characters of its SHA-256), stored with each secret. */
+export function keyId(keyHex: string): string {
+  return createHash("sha256").update(Buffer.from(keyHex, "hex")).digest("hex").slice(0, 8);
+}
+
+/** Encrypts an authenticator secret with the current key: v2:<key label>:<iv>:<tag>:<data>. */
 export function encryptSecret(plain: string, keyHex: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(keyHex, "hex"), iv);
   const enc = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return `v1:${iv.toString("base64")}:${cipher.getAuthTag().toString("base64")}:${enc.toString("base64")}`;
+  return `v2:${keyId(keyHex)}:${iv.toString("base64")}:${cipher.getAuthTag().toString("base64")}:${enc.toString("base64")}`;
 }
 
-export function decryptSecret(stored: string, keyHex: string): string {
-  const [v, iv, tag, data] = stored.split(":");
-  if (v !== "v1" || !iv || !tag || !data) throw new Error("Unknown MFA secret format");
+function open(keyHex: string, iv: string, tag: string, data: string): string {
   const decipher = createDecipheriv("aes-256-gcm", Buffer.from(keyHex, "hex"), Buffer.from(iv, "base64"));
   decipher.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
+}
+
+/** The key label a stored secret was made with, or null for the older v1 format (no label). */
+export function storedKeyId(stored: string): string | null {
+  return stored.startsWith("v2:") ? (stored.split(":")[1] ?? null) : null;
+}
+
+/**
+ * Decrypts with whichever of the given keys made it (current first, then previous), so staff keep
+ * signing in while keys are being rotated (D70). v1 secrets carry no label: each key is tried.
+ */
+export function decryptSecret(stored: string, keys: string | (string | undefined)[]): string {
+  const list = (Array.isArray(keys) ? keys : [keys]).filter((k): k is string => !!k);
+  const parts = stored.split(":");
+  if (parts[0] === "v2" && parts.length === 5) {
+    const [, kid, iv, tag, data] = parts as [string, string, string, string, string];
+    const key = list.find((k) => keyId(k) === kid);
+    if (!key) throw new Error("The key for this security code is not set (MFA_ENCRYPTION_KEY_PREVIOUS?)");
+    return open(key, iv, tag, data);
+  }
+  if (parts[0] === "v1" && parts.length === 4) {
+    const [, iv, tag, data] = parts as [string, string, string, string];
+    for (const k of list) {
+      try {
+        return open(k, iv, tag, data);
+      } catch {
+        // try the next key
+      }
+    }
+    throw new Error("No set key opens this security code");
+  }
+  throw new Error("Unknown MFA secret format");
 }

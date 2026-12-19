@@ -17,7 +17,7 @@ The people using EduCore are teachers on cheap Android phones, office staff on s
 | School staff | `AppShell`: dark sidebar on wide screens, drawer on phones, top bar with school name, sync status, notices and user menu | One list (`app/navigation.ts`) filtered by the person's permissions and the school's features: nobody sees an item they cannot use |
 | Parents and students | `PortalShell`: light, single column, max 768 px | Child cards → child page with tabs (Attendance, Results, Fees) |
 | EduCore team | `PlatformShell`: separate header labelled "EduCore team" | Schools, Plans — never mixed with school menus |
-| Sign-in pages | `AuthLayout`: one centred card | Links between staff, parent and student sign-in |
+| Sign-in pages | `AuthLayout`: on the platform address, one centred card with the EduCore logo. On a school address (D72), the school's approved layout: `classic` (card, school logo above), `split` (school colour panel with logo, name, motto and welcome beside the card; stacks on phones) or `banner` (colour band with logo and name across the top). Unknown address: a plain message and no form. Paused school: a plain message and no branding. | Links between staff, parent and student sign-in |
 
 Every page starts with `PageHeader`: a clear title, one sentence of help, and at most one main action on the right.
 
@@ -36,6 +36,14 @@ Button (primary, success, secondary, ghost, danger, link; sizes sm/md/lg), Card,
 7. **Status = icon + word.** Colour is extra, not the message.
 8. **Keyboard and screen readers:** skip link, labelled fields, `role="radiogroup"` for attendance, focus kept inside dialogs, `aria-live` toasts.
 9. **Slow data:** the app shell is cached by the service worker; libraries are split into cached chunks; print layouts and EduCore team pages load only when opened.
+
+## 4a. School branding (D72)
+
+- Schools choose from 8 approved colours (green, blue, navy, maroon, purple, teal, brown, charcoal). Each passes 4.5:1 with white text. No free colour picker.
+- The school's colour is used only on the sign-in pages: the side panel, the band or the top edge, and the initials circle. Buttons and the app itself keep EduCore's colours.
+- The branding settings page shows a live preview beside the form, made with the same component as the real page.
+- Text the school writes is shown as plain text. It is never read as markup.
+- The logo has alt text "<school name> logo". With no logo, the school's initials are shown in a circle.
 
 ## 5. Colour and type
 

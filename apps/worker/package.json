@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@educore/db": "workspace:*",
+    "@educore/observability": "workspace:*",
     "@educore/pdf": "workspace:*",
     "@educore/shared": "workspace:*",
     "@educore/sms": "workspace:*",

@@ -1,0 +1,12 @@
+# Kept out of the image build context: secrets, local data, build output and test results.
+.env
+.env.*
+!.env.example
+.storage
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+packages/db/src/generated
+test-results
+playwright-report
+.git

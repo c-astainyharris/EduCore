@@ -8,6 +8,7 @@ import { createHandler, sendError } from "./http/pipeline.js";
 import { ROUTES } from "./modules/index.js";
 import { smsWebhooks } from "./modules/messaging/webhooks.js";
 import { localFileDownloads } from "./modules/files/links.js";
+import { opsStatus } from "./modules/health/ops.js";
 import type { Services } from "./services.js";
 
 export function createApp(services: Services) {
@@ -67,6 +68,18 @@ export function createApp(services: Services) {
       }),
     );
   }
+  // Caddy asks here before getting an on-demand certificate (D72). Outside /api, so Caddy never
+  // passes it through from the internet; it answers only yes (200) or no (404), with no details.
+  app.get("/internal/tls/allowed", async (req, res) => {
+    const domain = typeof req.query.domain === "string" ? req.query.domain : undefined;
+    try {
+      res.status((await services.sites.allowsCertificate(domain)) ? 200 : 404).end();
+    } catch {
+      res.status(503).end();
+    }
+  });
+  // Operations check for the uptime monitor (D68).
+  app.use("/api/v1/ops", opsStatus(services));
   // Signed 5-minute download links for the local file store (development only; D67).
   app.use("/api/v1/files/local", localFileDownloads(services));
   // Provider delivery reports: no session or cookie; each provider is checked its own way (D66).

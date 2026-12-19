@@ -5,6 +5,7 @@ import type { Logger } from "pino";
 import type { Env } from "./config/env.js";
 import { SessionStore } from "./security/sessions.js";
 import type { JobQueue } from "./jobs/queue.js";
+import { SiteResolver } from "./http/site.js";
 
 export interface Services {
   env: Env;
@@ -14,6 +15,8 @@ export interface Services {
   log: Logger;
   /** Where file bytes are kept (D67). */
   files: FileStore;
+  /** Finds the school from the Host header (D72). */
+  sites: SiteResolver;
   /** Overridable clock for tests. */
   now: () => Date;
 }
@@ -32,6 +35,7 @@ export function createServices(
     jobs,
     log,
     files,
+    sites: new SiteResolver(db, env),
     now: () => new Date(),
   };
 }

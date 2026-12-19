@@ -5,9 +5,15 @@
 //   /api/v1/files/local/<token> address; the token is signed and expires the same way.
 // Keys never contain names, phone numbers or other personal details.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /** Signed links last 5 minutes (spec 15). */
@@ -25,6 +31,9 @@ export interface FileStore {
   get(key: string): Promise<Buffer>;
   /** A link that downloads the file for a short time. */
   link(key: string, opts: LinkOptions, now?: Date): Promise<string>;
+  /** Keys under a prefix (used for backups and their retention). */
+  list(prefix: string): Promise<string[]>;
+  remove(key: string): Promise<void>;
 }
 
 const KEY = /^[a-z0-9][a-z0-9/_.-]{0,250}$/;
@@ -68,6 +77,21 @@ export class S3FileStore implements FileStore {
   async get(key: string) {
     const r = await this.client.send(new GetObjectCommand({ Bucket: this.cfg.bucket, Key: checkKey(key) }));
     return Buffer.from(await r.Body!.transformToByteArray());
+  }
+  async list(prefix: string) {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const r = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.cfg.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const o of r.Contents ?? []) if (o.Key) keys.push(o.Key);
+      token = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
+  }
+  async remove(key: string) {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.cfg.bucket, Key: checkKey(key) }));
   }
   async link(key: string, opts: LinkOptions, now = new Date()) {
     return getSignedUrl(
@@ -117,6 +141,22 @@ export class LocalFileStore implements FileStore {
   }
   async get(key: string) {
     return readFile(this.file(key));
+  }
+  async list(prefix: string) {
+    const root = path.resolve(this.dir);
+    try {
+      const entries = await readdir(root, { recursive: true, withFileTypes: true });
+      return entries
+        .filter((d) => d.isFile())
+        .map((d) => path.relative(root, path.join(d.parentPath, d.name)).split(path.sep).join("/"))
+        .filter((k) => k.startsWith(prefix))
+        .sort();
+    } catch {
+      return []; // no folder yet
+    }
+  }
+  async remove(key: string) {
+    await rm(this.file(key), { force: true });
   }
   async link(key: string, opts: LinkOptions, now = new Date()) {
     const t: LocalToken = {

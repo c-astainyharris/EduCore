@@ -1,0 +1,65 @@
+# EduCore production services (spec 21; D68). The database is the provider's managed
+# PostgreSQL 16 with point-in-time recovery (D26), so it is not started here.
+# Settings come from deploy/.env.production (never committed; see .env.example and
+# docs/runbooks/deploy-and-rollback.md). Images are built by CI and tagged with the commit.
+#
+#   IMAGE_TAG=<sha> docker compose -f deploy/compose.prod.yml run --rm migrate
+#   IMAGE_TAG=<sha> docker compose -f deploy/compose.prod.yml up -d api worker web
+name: educore
+
+x-app: &app
+  image: ${REGISTRY:-ghcr.io/educore}/educore-app:${IMAGE_TAG:?set IMAGE_TAG}
+  env_file: .env.production
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  api:
+    <<: *app
+    command: ["node", "apps/api/dist/index.js"]
+    expose: ["4000"]
+
+  worker:
+    <<: *app
+    command: ["node", "apps/worker/dist/index.js"]
+    healthcheck: { disable: true }
+    shm_size: "256mb" # Chromium for PDFs
+
+  # One-off jobs, run on purpose: migrations before a deploy, the nightly backup from the host's
+  # scheduler (or the platform's), the monthly restore test somewhere with the private key.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["pnpm", "db:migrate"]
+    profiles: [jobs]
+    healthcheck: { disable: true }
+
+  backup:
+    <<: *app
+    restart: "no"
+    command: ["pnpm", "ops:backup"]
+    profiles: [jobs]
+    healthcheck: { disable: true }
+
+  web:
+    image: ${REGISTRY:-ghcr.io/educore}/educore-web:${IMAGE_TAG:?set IMAGE_TAG}
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      EDUCORE_DOMAIN: ${EDUCORE_DOMAIN:?set EDUCORE_DOMAIN}
+      SCHOOL_BASE_DOMAIN: ${SCHOOL_BASE_DOMAIN:?set SCHOOL_BASE_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      API_UPSTREAM: api:4000
+    volumes:
+      - caddy_data:/data # certificates
+      - caddy_config:/config
+    depends_on: [api]
+
+volumes:
+  caddy_data:
+  caddy_config:

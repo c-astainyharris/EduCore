@@ -2,7 +2,7 @@
 // Strict objects reject unknown fields (18.1 Input).
 import { z } from "zod";
 import { CURRENCIES } from "../money.js";
-import { FEATURE_CODES, FEATURE_STATES, PLAN_CODES } from "../features.js";
+import { FEATURE_CODES, FEATURE_STATES } from "../features.js";
 import { PERMISSIONS } from "../permissions.js";
 import { normalisePhone } from "../phone.js";
 
@@ -489,8 +489,11 @@ export const featureSwitchSchema = z
     reason: z.string().trim().min(5).max(300),
   })
   .strict();
+/** A plan code: the defaults (basic, standard, full) or one the EduCore team made (D71). */
+export const planCode = z.string().regex(/^[a-z][a-z0-9_]{2,30}$/, "Lowercase letters, digits and _ only");
+
 export const planAssignSchema = z
-  .object({ plan: z.enum(PLAN_CODES), reason: z.string().trim().min(5).max(300) })
+  .object({ plan: planCode, reason: z.string().trim().min(5).max(300) })
   .strict();
 export const featureCode = z.enum(FEATURE_CODES);
 

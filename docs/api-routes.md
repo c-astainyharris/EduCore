@@ -1,18 +1,20 @@
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 138 routes are built; 52 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 160 routes are built; 44 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
 | GET | `/healthz` | public | public | yes | Liveness |
 | GET | `/readyz` | public | public | yes | Readiness: database reachable |
+| GET | `/site` | public | public | yes | Which site this address is, and the school's sign-in branding (D72) |
+| GET | `/site/logo` | public | public | yes | The logo of the school found from this address; the only file served without sign-in (D72) |
 | POST | `/auth/login` | public | public | yes | Sign in with phone, email or student number and password (AUTH-01, AUTH-03) |
 | POST | `/auth/mfa/enroll` | core | signed_in | yes | Start security-code set-up: returns an otpauth link (AUTH-04) |
 | POST | `/auth/mfa` | core | signed_in | yes | Check the security code; first success turns MFA on and returns recovery codes (AUTH-04, AUTH-09) |
 | POST | `/auth/active-school` | core | signed_in | yes | Choose the school for this session; issues a new session ID (AUTH-06) |
 | POST | `/auth/logout` | core | signed_in | yes | Sign out this device |
 | GET | `/auth/me` | core | signed_in | yes | Who am I: user, school, roles, permissions and features for the UI |
-| POST | `/auth/password` | core | signed_in | planned | Change own password (AUTH-02) |
+| POST | `/auth/password` | core | signed_in | yes | Change own password; other devices are signed out (AUTH-02, AUTH-09) |
 | POST | `/auth/activate` | public | public | yes | Choose a password with a one-time set-up or reset code (STF-02, AUTH-07) |
 | POST | `/auth/reset/sms-request` | public | public | yes | Parent asks for a password code by SMS; same answer for every number (AUTH-10) |
 | GET | `/platform/schools` | platform | super_admin | yes | List schools (PLAT-01) |
@@ -21,17 +23,22 @@ Generated from the route registry by `pnpm docs:routes`. 138 routes are built; 5
 | PATCH | `/platform/schools/:id/features/:code` | platform | super_admin | yes | Switch one feature on, view-only or off for a school (ENT-04, 15.4) |
 | PUT | `/platform/schools/:id/plan` | platform | super_admin | yes | Assign a plan: writes its features into the school's switches (7.3) |
 | GET | `/platform/plans` | platform | super_admin | yes | List plans and their features |
-| POST | `/platform/schools/:id/suspend` | platform | super_admin | planned | Suspend a school and revoke its sessions (PLAT-03) |
-| POST | `/platform/schools/:id/reactivate` | platform | super_admin | planned | Reactivate a school (PLAT-03) |
-| POST | `/platform/schools/:id/owner` | platform | super_admin | planned | Create the first owner and a set-up code (PLAT-02) |
-| POST | `/platform/support-grants` | platform | super_admin | planned | Ask a school for time-limited support access (PLAT-04) |
-| POST | `/platform/plans` | platform | super_admin | planned | Create a plan |
+| POST | `/platform/schools/:id/suspend` | platform | super_admin | yes | Suspend a school: everyone there is signed out and cannot sign in; nothing is deleted (PLAT-03) |
+| POST | `/platform/schools/:id/reactivate` | platform | super_admin | yes | Reactivate a suspended school (PLAT-03) |
+| POST | `/platform/schools/:id/owner` | platform | super_admin | yes | Add the school's first owner with a one-time set-up code (PLAT-02) |
+| POST | `/platform/plans` | platform | super_admin | yes | Add a plan: a named set of features; features that need others must include them (7.3) |
+| POST | `/platform/support-grants` | platform | super_admin | yes | Ask a school's owner for read-only support access, 1 to 72 hours, with a reason (PLAT-04) |
+| GET | `/platform/support-grants` | platform | super_admin | yes | Support requests and grants across schools, newest first (PLAT-04) |
+| POST | `/platform/support-grants/:id/enter` | platform | super_admin | yes | Open the school under an allowed grant: read-only, every request audited (PLAT-04, PLAT-05) |
+| POST | `/platform/support-grants/leave` | platform | super_admin | yes | Leave the school opened under support access |
+| GET | `/platform/domains` | platform | super_admin | yes | Every school address with its school, kind and status (D72) |
+| POST | `/platform/schools/:id/subdomain` | platform | super_admin | yes | Set or change a school's main address; the old one is retired and stays reserved (D72) |
+| POST | `/platform/domains/:id/disable` | platform | super_admin | yes | Turn a school address off; the school is not suspended (D72) |
+| POST | `/platform/domains/:id/enable` | platform | super_admin | yes | Turn a school address back on (D72) |
+| POST | `/platform/schools/:id/custom-domains` | platform | super_admin | planned | Add a school's own domain for DNS checks (later release; D72) |
 | GET | `/school` | core | dashboard.read | yes | School profile |
 | PATCH | `/school/settings` | core | school.settings.manage | yes | Change school rules: SMS cut-off, prefixes, single-approver mode (SCH-08, D39) |
 | GET | `/school/plan` | core | plan.read | yes | This school's plan and feature switches (ENT-05) |
-| GET | `/support-grants` | core | support.grant | planned | List support access requests |
-| POST | `/support-grants/:id/approve` | core | support.grant | planned | Approve EduCore support access for 1 to 72 hours (PLAT-04) |
-| POST | `/support-grants/:id/revoke` | core | support.grant | planned | End support access now |
 | GET | `/permissions` | core | user.manage | yes | The closed permission list with plain-word labels for the role checklist (D50) |
 | GET | `/roles` | core | user.manage | yes | System, built-in and school roles with their permissions |
 | POST | `/roles` | custom_roles | role.manage | yes | Make a school role from the permission checklist (STF-04, SOD-06) |
@@ -194,3 +201,10 @@ Generated from the route registry by `pnpm docs:routes`. 138 routes are built; 5
 | POST | `/announcements` | sms_announcements | announcement.send | planned | Send an announcement after confirm (COM-01, COM-03) |
 | GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | yes | A 5-minute download link for the receipt PDF (FIN-07, D67) |
 | GET | `/report-cards/:id/pdf` | report_cards | report.read | yes | A 5-minute download link for one report card version's PDF (D59, D67) |
+| GET | `/support-grants` | core | support.grant | yes | The EduCore team's support requests for this school (PLAT-04) |
+| POST | `/support-grants/:id/approve` | core | support.grant | yes | Allow read-only support access for 1 to 72 hours, starting now (PLAT-04) |
+| POST | `/support-grants/:id/end` | core | support.grant | yes | Say no to a request, or end allowed access at once (PLAT-04) |
+| GET | `/school/branding` | core | school.settings.manage | yes | This school's sign-in branding and its addresses (D72) |
+| PUT | `/school/branding` | core | school.settings.manage | yes | Change the sign-in layout, colour, welcome text and motto setting (D72) |
+| POST | `/school/branding/logo` | core | school.settings.manage | yes | Upload the school logo shown on the sign-in page (PNG or JPEG, 300 KB; D72) |
+| POST | `/school/branding/logo/remove` | core | school.settings.manage | yes | Remove the school logo from the sign-in page (D72) |

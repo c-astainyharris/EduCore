@@ -1,16 +1,35 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 
+// With E2E_HEADERS=deploy the preview server sends the production security headers, read from
+// deploy/Caddyfile, so the browser tests check the real policy against every screen (D68).
+function deployHeaders(): Record<string, string> {
+  if (process.env.E2E_HEADERS !== "deploy") return {};
+  const file = readFileSync(new URL("../../deploy/Caddyfile", import.meta.url), "utf8");
+  const block = /\n\theader \{\n([\s\S]*?)\n\t\}/.exec(file)?.[1] ?? "";
+  const headers: Record<string, string> = {};
+  for (const m of block.matchAll(/^\t\t([A-Za-z-]+) "([^"]*)"$/gm)) headers[m[1]!] = m[2]!;
+  if (!headers["Content-Security-Policy"]) throw new Error("No security headers found in deploy/Caddyfile");
+  return headers;
+}
+
 // The API runs on :4000; the dev server proxies /api so the app is same-origin (cookies, CSRF).
+// The Host header is passed through unchanged (changeOrigin: false): the API finds the school from
+// it, so http://sha.localhost:5173 is Sample Hope Academy's address (D72).
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     port: 5173,
     proxy: { "/api": { target: process.env.API_URL ?? "http://localhost:4000", changeOrigin: false } },
   },
-  preview: { port: 4173, proxy: { "/api": { target: process.env.API_URL ?? "http://localhost:4000" } } },
+  preview: {
+    port: 4173,
+    headers: deployHeaders(),
+    proxy: { "/api": { target: process.env.API_URL ?? "http://localhost:4000", changeOrigin: false } },
+  },
   build: {
     sourcemap: true,
     chunkSizeWarningLimit: 600,

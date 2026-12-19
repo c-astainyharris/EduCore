@@ -3,6 +3,9 @@
 //  1 resolve session · 2 open transaction, set app.user_id · 3 load membership ·
 //  4 set app.school_id · 5 school status + features · 6 permission · 7 validate ·
 //  8 service (record checks, SOD) · 9 audit + jobs in the same transaction, commit.
+// Before step 1, step 0 finds the site from the Host header (D72): unknown hosts stop here, and a
+// session is only used on the address it was made on.
+import { reportError } from "@educore/observability";
 import type { Request, Response } from "express";
 import type { ZodError, ZodTypeAny } from "zod";
 import { setContext, TX_TIMEOUT_MS, classifyDbError, type Tx } from "@educore/db";
@@ -14,6 +17,7 @@ import {
   isPermission,
   isUuid,
   PERMISSION_META,
+  PERMISSIONS,
   resolvePermissions,
   type FeatureMap,
   type FeatureState,
@@ -28,6 +32,9 @@ import type { Services } from "../services.js";
 import type { SessionRow } from "../security/sessions.js";
 import { safeEqual } from "../security/tokens.js";
 import { hit } from "../security/rateLimit.js";
+import { audit } from "../audit/audit.js";
+import { grantIsUsable } from "../modules/platform/support.js";
+import { hostHeader, siteSchoolId } from "./site.js";
 
 export const SESSION_COOKIE = (secure: boolean) => (secure ? "__Host-sid" : "sid");
 const MFA_PENDING_ALLOWED = new Set(["/auth/mfa", "/auth/mfa/enroll", "/auth/logout", "/auth/me"]);
@@ -48,8 +55,10 @@ export function createHandler(def: RouteDef, services: Services) {
           .status(result.status ?? 200)
           .set({
             "Content-Type": result.file.contentType,
-            "Content-Disposition": `attachment; filename="${name}"`,
-            "Cache-Control": "no-store",
+            "Content-Disposition": `${result.file.inline ? "inline" : "attachment"}; filename="${name}"`,
+            "Cache-Control": result.file.cacheSeconds
+              ? `public, max-age=${result.file.cacheSeconds}`
+              : "no-store",
           })
           .send(result.file.data);
         return;
@@ -63,7 +72,14 @@ export function createHandler(def: RouteDef, services: Services) {
 
 export function sendError(e: unknown, res: Response, requestId: string, services: Services): void {
   const err = toAppError(e);
-  if (err.code === "INTERNAL") services.log.error({ err: e, requestId }, "Unhandled error");
+  if (err.code === "INTERNAL") {
+    services.log.error({ err: e, requestId }, "Unhandled error");
+    // Scrubbed of personal details before it leaves the server (D70); request id only.
+    reportError(err.cause ?? e, {
+      requestId,
+      route: res.req ? `${res.req.method} ${res.req.route?.path ?? ""}` : undefined,
+    });
+  }
   if (!res.headersSent) res.status(err.status).json(errorBody(err, requestId));
 }
 
@@ -108,8 +124,15 @@ async function run(
     if (token === null) res.clearCookie(cookieName, { path: "/", httpOnly: true, secure, sameSite: "lax" });
     else res.cookie(cookieName, token, { path: "/", httpOnly: true, secure, sameSite: "lax" });
   };
+  // ---- Step 0: site, from the Host header only (D72) ----
+  const site = await services.sites.resolve(hostHeader(req));
+  if (site.kind === "unknown" && !def.anyHost) throw new AppError("SITE_NOT_FOUND");
+  // EduCore team pages exist only on the platform address.
+  if ((def.permission === "super_admin" || def.feature === "platform") && site.kind !== "platform")
+    throw new AppError("NOT_FOUND");
   const base = {
     requestId,
+    site,
     ip: req.ip ?? "",
     userAgent: String(req.headers["user-agent"] ?? ""),
     services,
@@ -138,6 +161,8 @@ async function run(
   const token = req.cookies?.[cookieName] as string | undefined;
   const session = await services.sessions.resolve(token);
   if (!session) throw new AppError(token ? "SESSION_EXPIRED" : "UNAUTHENTICATED");
+  // A session is used only on the address it was made on (D72). Not ended: that address still works.
+  if ((session.site_school_id ?? null) !== siteSchoolId(site)) throw new AppError("UNAUTHENTICATED");
   if (isWrite(def.method)) {
     const header = String(req.headers["x-csrf-token"] ?? "");
     if (!header || !safeEqual(header, session.csrf_token)) throw new AppError("CSRF_FAILED");
@@ -175,12 +200,15 @@ async function run(
       if (def.permission === "signed_in" && !session.active_school_id) {
         return invoke(def, { ...base, idempotencyKey, session, user: ctxUser, tx }, validate(def, req));
       }
-      if (!session.active_school_id) throw new AppError("FORBIDDEN");
+      // PLAT-04: without an allowed support grant, school pages do not exist for a super-admin.
+      if (!session.active_school_id) throw new AppError(user.is_super_admin ? "NOT_FOUND" : "FORBIDDEN");
 
       // ---- Step 3: membership for the active school ----
       const membership = await tx.schoolMemberships.findFirst({
         where: { school_id: session.active_school_id, user_id: user.id },
       });
+      if (!membership && user.is_super_admin)
+        return supportRequest(def, req, { ...base, idempotencyKey, session, user: ctxUser, tx });
       if (!membership || membership.status !== "active") {
         await services.sessions.revoke(session.id);
         throw new AppError("SESSION_EXPIRED");
@@ -231,6 +259,66 @@ async function run(
     { timeout: TX_TIMEOUT_MS, maxWait: 5000 },
   );
 }
+
+/** Every school permission except the parent and student page ones, for reading under support. */
+const SUPPORT_PERMS = PERMISSIONS.filter((p) => !p.startsWith("portal."));
+
+/**
+ * A super-admin inside a school under support access (PLAT-04, PLAT-05, D30; D71).
+ * The grant must be this person's, for this school, allowed and not ended or expired; otherwise
+ * the page does not exist (404). Only reading is possible: any request that would change
+ * something is refused. Every request is written to the school's activity log with the grant ID.
+ */
+async function supportRequest(
+  def: RouteDef,
+  req: Request,
+  partial: Omit<RequestCtx, "membership" | "school" | "perms" | "features" | "portalRole">,
+): Promise<RouteResult> {
+  const { session, user, tx, services } = partial;
+  const now = services.now();
+  const grant = session!.support_grant_id
+    ? await tx.supportGrants.findUnique({ where: { id: session!.support_grant_id } })
+    : null;
+  if (!grantIsUsable(grant, user!.id, session!.active_school_id, now)) throw new AppError("NOT_FOUND");
+  if (!session!.mfa_verified) throw new AppError("MFA_REQUIRED");
+  // Account routes (sign out, who am I) are not school data; everything else is read-only.
+  if (req.method !== "GET" && def.permission !== "signed_in") throw new AppError("SUPPORT_READ_ONLY");
+
+  await setContext(tx, { schoolId: grant!.school_id });
+  const school = await tx.schools.findUnique({ where: { id: grant!.school_id } });
+  if (!school || school.status !== "active") throw new AppError("SCHOOL_SUSPENDED");
+  const ctx: RequestCtx = {
+    ...partial,
+    membership: { id: SUPPORT_MEMBERSHIP_ID, schoolId: school.id, roleCodes: ["support"], roleIds: [] },
+    school: {
+      id: school.id,
+      code: school.code,
+      name: school.name,
+      status: school.status,
+      settings: (school.settings ?? {}) as Record<string, unknown>,
+    } satisfies SchoolInfo,
+    perms: resolvePermissions(
+      [{ grants: Object.fromEntries(SUPPORT_PERMS.map((p) => [p, "all"])) as GrantSource["grants"] }],
+      [],
+    ),
+    features: await loadFeatures(tx),
+    portalRole: null,
+    supportGrantId: grant!.id,
+  };
+  checkRouteFeature(def, ctx);
+  checkRoutePermission(def, ctx, session!);
+  const result = await invoke(def, ctx, validate(def, req));
+  // PLAT-05: the route and the grant, never the answer itself.
+  await audit(ctx, {
+    action: "support.read",
+    targetType: "route",
+    targetId: `${def.method.toUpperCase()} ${def.path}`,
+  });
+  return result;
+}
+
+/** Stands in for a membership under support access; matches no real membership. */
+export const SUPPORT_MEMBERSHIP_ID = "00000000-0000-7000-8000-00000000c0de";
 
 function invoke(def: RouteDef, ctx: RequestCtx, input: ReturnType<typeof validate>): Promise<RouteResult> {
   if (def.implemented === false || !def.handler) throw new AppError("NOT_IMPLEMENTED");

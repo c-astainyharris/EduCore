@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { FEATURES } from "@educore/shared";
 import { audit } from "../../audit/audit.js";
-import { planned, route, type RouteDef } from "../../http/registry.js";
+import { route, type RouteDef } from "../../http/registry.js";
 
 const settingsSchema = z
   .object({
@@ -104,15 +104,7 @@ export const schoolRoutes: RouteDef[] = [
       };
     },
   }),
-  planned("get", "/support-grants", "core", "support.grant", "List support access requests"),
-  planned(
-    "post",
-    "/support-grants/:id/approve",
-    "core",
-    "support.grant",
-    "Approve EduCore support access for 1 to 72 hours (PLAT-04)",
-  ),
-  planned("post", "/support-grants/:id/revoke", "core", "support.grant", "End support access now"),
+  // Support access requests: see platform/support.ts (schoolSupportRoutes).
 ];
 
 function pick(o: Record<string, unknown>, keys: string[]) {

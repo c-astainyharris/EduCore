@@ -91,6 +91,12 @@ enum invoice_status {
   void
 }
 
+enum login_template {
+  classic
+  split
+  banner
+}
+
 enum membership_status {
   active
   disabled
@@ -148,6 +154,18 @@ enum role_kind {
   system
   builtin
   school
+}
+
+enum school_domain_kind {
+  subdomain
+  custom
+}
+
+enum school_domain_status {
+  active
+  disabled
+  retired
+  pending
 }
 
 enum school_status {
@@ -828,6 +846,14 @@ model MfaRecoveryCodes {
   @@map("mfa_recovery_codes")
 }
 
+model OpsStatus {
+  key String @id
+  at DateTime @db.Timestamptz(6)
+  ok Boolean @default(true)
+  detail Json @default("{}")
+  @@map("ops_status")
+}
+
 model PaymentAllocations {
   id String @id @db.Uuid
   school_id String @db.Uuid
@@ -1037,6 +1063,37 @@ model Roles {
   @@map("roles")
 }
 
+model SchoolBranding {
+  school_id String @id @db.Uuid
+  template login_template @default(classic)
+  color String @default("green")
+  welcome_title String? @db.VarChar(60)
+  welcome_message String? @db.VarChar(300)
+  show_motto Boolean @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  updated_by String? @db.Uuid
+  @@map("school_branding")
+}
+
+model SchoolDomains {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  kind school_domain_kind
+  label String?
+  hostname String?
+  status school_domain_status @default(active)
+  is_primary Boolean @default(false)
+  verification_token_hash String? @db.VarChar(64)
+  verified_at DateTime? @db.Timestamptz(6)
+  disabled_reason String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@map("school_domains")
+}
+
 model SchoolFeatures {
   id String @id @db.Uuid
   school_id String @db.Uuid
@@ -1153,6 +1210,8 @@ model Sessions {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   created_by String? @db.Uuid
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  support_grant_id String? @db.Uuid
+  site_school_id String? @db.Uuid
   @@map("sessions")
 }
 
@@ -1355,6 +1414,8 @@ model SupportGrants {
   created_at DateTime @default(now()) @db.Timestamptz(6)
   created_by String? @db.Uuid
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  revoked_by String? @db.Uuid
+  hours Int?
   @@map("support_grants")
 }
 
