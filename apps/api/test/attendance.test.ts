@@ -107,6 +107,7 @@ describe("attendance sync (10.2)", () => {
         date: "2026-12-09",
         baseVersion: roster.body.version,
         capturedAt: "2026-12-14T08:00:00Z",
+        changeReason: "Absence notes handed in late", // ATT-05
         records,
       },
       { "Idempotency-Key": crypto.randomUUID() },

@@ -12,7 +12,7 @@
   "scripts": {
     "build:packages": "pnpm db:generate && pnpm -r --filter \"./packages/**\" build",
     "build": "pnpm -r build",
-    "dev": "pnpm build:packages && pnpm -r --parallel --filter \"./apps/**\" dev",
+    "dev": "pnpm build:packages && pnpm -r --parallel --filter \"./apps/**\" dev -- --host",
     "dev:web": "pnpm --filter @educore/web dev",
     "dev:api": "pnpm --filter @educore/api dev",
     "dev:worker": "pnpm --filter @educore/worker dev",

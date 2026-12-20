@@ -25,6 +25,7 @@ const defaultSender: Sender = (item) =>
       date: item.date,
       baseVersion: item.baseVersion,
       capturedAt: item.capturedAt,
+      ...(item.changeReason ? { changeReason: item.changeReason } : {}),
       records: item.records,
     },
     { idempotencyKey: item.operationId },

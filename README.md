@@ -114,7 +114,7 @@ Some accounts ask for a **security code**. Get the current code with `pnpm dev:c
 | `0770000060` | Thomas G. Yarkpawolo | Owner, Riverside Model School (RMS, Standard plan) | Yes |
 | `0770000061` | Annie B. Freeman | Teacher, RMS | No |
 
-**Adding real staff:** sign in as the owner, open *Staff and roles* and choose *Add staff*. EduCore shows a one-time set-up code (and sends it by SMS once an SMS provider is connected). The new person opens *Set up account* on the sign-in page, types their phone, the code and a new password.
+**Adding real staff:** sign in as the owner, open *Staff and roles* and choose *Add staff*. EduCore shows a one-time set-up code and sends it by SMS (with `SMS_PROVIDER=console` the SMS only goes to the worker log). The new person opens *Set up account* on the sign-in page, types their phone, the code and a new password.
 
 **Inviting parents and students:** sign in as the principal (`0770000011`), open *Parent and student sign-in*, choose a class and *Invite the whole class*. Print the sign-in slips (four to an A4 page) and send them home. Parents can also use *Forgot your password? Get a code by SMS* on the parent sign-in page.
 
@@ -182,7 +182,17 @@ pnpm start:worker
 
 Serve `apps/web/dist` as static files and forward `/api` to the API (same origin). Set `NODE_ENV=production`, `COOKIE_SECURE=true`, a new `SESSION_PEPPER` and `MFA_ENCRYPTION_KEY`, and real database passwords. Do not run `pnpm db:seed` in production (it refuses anyway).
 
-For receipt and report-card PDFs the worker machine needs Chromium: `pnpm exec playwright install --with-deps chromium`.
+For receipt and report-card PDFs the worker machine needs Chromium: `pnpm --filter @educore/pdf exec playwright install --with-deps chromium` (or set `PDF_BROWSER_CHANNEL=chrome` where Google Chrome is installed).
+
+**Files (D67).** Set `STORAGE_DRIVER=s3` and the `STORAGE_*` bucket settings (see `.env.example`). The bucket must be private: no public access. In development the default `local` store keeps files in the `.storage` folder of the project.
+
+**Sending real SMS (D66).** In `.env` on the server set `SMS_PROVIDER=orange` (and `SMS_FALLBACK_PROVIDER=twilio` if you have a Twilio account), fill in the provider keys, `PUBLIC_API_URL` and `SMS_WEBHOOK_TOKEN` (see `.env.example`). Then:
+
+1. Ask Orange (developer.orange.com, SMS Liberia) to send delivery reports to `https://<your API address>/api/v1/webhooks/sms/orange/<SMS_WEBHOOK_TOKEN>`, and to approve your sender name.
+2. Twilio needs nothing more: each message tells Twilio where to report.
+3. Send a test absence SMS to an Orange phone and a Lonestar MTN phone, and check *Messages* shows *Delivered*. Click a message to see each step.
+
+If Orange is down, the fallback takes messages on its own. To switch the main provider, change `SMS_PROVIDER` and restart the worker.
 
 ## 7. Troubleshooting
 

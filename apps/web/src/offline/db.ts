@@ -20,6 +20,8 @@ export interface OutboxItem {
   date: string;
   baseVersion: number;
   capturedAt: string;
+  /** ATT-05: why an earlier day's roll is changing. */
+  changeReason?: string;
   records: { studentId: string; status: AttendanceStatus; reason: string | null }[];
   state: "pending" | "conflict" | "failed";
   attempts: number;

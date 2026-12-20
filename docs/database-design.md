@@ -47,7 +47,7 @@ Rules for new migrations:
 | Attendance | `attendance_sessions` (one per section and day, with `version`), `attendance_records` |
 | Grades | `gradesheets` (draft → submitted → returned/released), `assessments`, `assessment_scores`, `gradesheet_ratings`, `gradesheet_events`, `transfer_grades`, `student_results`, `student_period_marks` (conduct/progress, D53), `corrections`, `report_cards`, `comments` |
 | Money | `fee_structures`, `fee_items`, `invoices`, `invoice_items`, `discounts`, `payments`, `payment_allocations`, `receipts`, `payment_reversals`, `invoice_void_requests`, `day_closes`, `day_close_lines`, `document_counters` |
-| Messages and records | `announcements`, `sms_messages`, `portal_invites`, `portal_download_logs`, `audit_logs`, `data_export_logs`, `consent_records`, `files`, `idempotency_keys` |
+| Messages and records | `announcements`, `sms_messages`, `sms_message_events` (state history, COM-02), `sms_provider_refs` (provider id → school and message, ids only; D66), `portal_invites`, `portal_download_logs`, `audit_logs`, `data_export_logs`, `consent_records`, `files` (storage key, type, size, SHA-256, scan status; used by `receipts.file_id`, `report_cards.file_id`, `imports.file_id` and `error_file_id`; D67), `idempotency_keys` |
 
 ## 5. Money rules in the database
 

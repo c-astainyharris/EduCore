@@ -22,7 +22,8 @@
   },
   "dependencies": {
     "@educore/calc": "workspace:*",
-    "@educore/shared": "workspace:*"
+    "@educore/shared": "workspace:*",
+    "playwright": "1.66.0"
   },
   "devDependencies": {
     "@educore/config": "workspace:*",

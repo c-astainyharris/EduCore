@@ -8,6 +8,8 @@ EduCore Liberia is one multi-school web application. Every school's records live
 |---|---|
 | `apps/web` | React 18 + Vite + TypeScript + Tailwind PWA. Staff app, parent page, student page and EduCore team pages. Offline attendance in IndexedDB. |
 | `apps/api` | Node 22 + Express 5 JSON API under `/api/v1`. Every route is declared in one registry with its feature and permission. |
+| `packages/storage` | File stores (S3-compatible bucket, local folder for development), 5-minute signed links, file type checks and the `files` record. |
+| `packages/sms` | SMS provider adapters (console, Orange Liberia, Twilio, fallback), sending rules, delivery-report parsing and Twilio signature check. |
 | `apps/worker` | pg-boss worker: SMS sending, receipt PDFs, feature grace expiry, clean-up of expired rows. |
 | `packages/shared` | Permissions, roles, features and plans, error codes, Zod schemas, money helpers, UUIDv7, and all plain-English words (`words/en.ts`). Used by web, API and worker. |
 | `packages/calc` | Pure calculation code: grading (number and rating), rank, aggregate/average, promotion suggestion, fee allocation, attendance rules. No I/O. |
@@ -27,7 +29,7 @@ Packages export a `development` condition that points at TypeScript source. The 
 Browser (PWA)  ──HTTPS──>  API (Express 5)  ──SQL as educore_app──>  PostgreSQL 16
    │  IndexedDB outbox                │  same transaction: data + audit + job                ▲
    │  (attendance only)               └──── pg-boss send ───> pgboss schema ──> Worker ──────┘
-   │                                                                          │  SMS provider (console in dev)
+   │                                                                          │  SMS: Orange / Twilio (console in dev)
    └── service worker caches the app shell only (never API answers)           └  S3 storage (planned)
 ```
 
@@ -55,11 +57,12 @@ Planned routes run steps 1–7 and then answer `501 NOT_IMPLEMENTED`, so access 
 
 | Queue | What it does | Status |
 |---|---|---|
-| `sms.send` | Sends one SMS, respects quiet hours 20:00–07:00, retries with back-off | Built (console provider) |
-| `pdf.receipt` | Builds the receipt HTML and PDF | Built (PDF needs Playwright Chromium) |
+| `sms.send` | Sends one SMS through Orange or Twilio (fallback to the other), respects quiet hours 20:00–07:00, retries after 1, 5 and 30 minutes; delivery reports come back to the API by webhook | Built (D66) |
+| `pdf.receipt` | Renders the receipt PDF and keeps it in file storage; again when the payment is checked or reversed | Built (D67) |
 | `features.grace` | Daily 02:15 Africa/Monrovia: ends `read_only` grace periods | Built |
 | `maintenance.purge` | Daily 03:40: deletes expired sessions, rate limits and idempotency keys | Built |
-| report cards, imports, exports, rollover | Listed in the queue registry | Planned (the worker refuses them with "not built yet") |
+| `pdf.report-cards` | Renders one report card version's PDF from its saved snapshot and keeps it | Built (D67) |
+| bills, imports, exports | Listed in the queue registry; bills, imports and year start run in the request (D55, D64, D65) | The worker refuses these queues with "not built yet" |
 
 The worker sets `createSchema: false`; the `pgboss` schema is created by `pnpm db:setup` and owned by the application role, so the app role never needs `CREATE` on the database.
 

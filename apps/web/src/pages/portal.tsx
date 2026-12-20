@@ -17,6 +17,7 @@ import { Money } from "@/components/ui/money";
 import { DataTable } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { CardPrintDialog } from "./documents";
+import { PdfDownloadButton } from "@/components/PdfDownload";
 
 interface Child {
   id: string;
@@ -261,6 +262,7 @@ function PortalCards({ id }: { id: string }) {
           snapshot={card.data?.snapshot}
           error={card.error}
           onClose={() => setOpen(null)}
+          pdfPath={`/portal/report-cards/${open}/pdf`}
         />
       ) : null}
     </Card>
@@ -281,7 +283,13 @@ function PortalFees({ id }: { id: string }) {
           dueOn: string;
           status: string;
         }[];
-        payments: { currency: Currency; amountMinor: number; receivedOn: string; status: string }[];
+        payments: {
+          currency: Currency;
+          amountMinor: number;
+          receivedOn: string;
+          status: string;
+          receiptId: string | null;
+        }[];
       }>(`/portal/students/${id}/statement`),
   });
   if (q.isLoading) return <Skeleton className="h-40" />;
@@ -312,6 +320,7 @@ function PortalFees({ id }: { id: string }) {
                 <span className="flex items-center gap-2">
                   <Money amountMinor={p.amountMinor} currency={p.currency} className="font-semibold" />
                   <StatusBadge status={p.status} />
+                  {p.receiptId ? <PdfDownloadButton path={`/portal/receipts/${p.receiptId}/pdf`} /> : null}
                 </span>
               </li>
             ))}

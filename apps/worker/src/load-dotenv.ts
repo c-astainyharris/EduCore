@@ -4,11 +4,12 @@
 // A parent process that has already prepared the environment (the API test set-up) sets
 // EDUCORE_IGNORE_DOTENV=1 so its values are used as they are.
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "dotenv";
 
-const file = join(dirname(fileURLToPath(import.meta.url)), "../../..", ".env");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const file = join(root, ".env");
 if (process.env.EDUCORE_IGNORE_DOTENV !== "1" && existsSync(file)) {
   const values = parse(readFileSync(file));
   const replaced: string[] = [];
@@ -22,3 +23,8 @@ if (process.env.EDUCORE_IGNORE_DOTENV !== "1" && existsSync(file)) {
     );
   }
 }
+
+// The local file store's folder is relative to the project folder, so the API and the worker
+// (which run from different folders) use the same one (D67).
+const dir = process.env.STORAGE_DIR || ".storage";
+if (!isAbsolute(dir)) process.env.STORAGE_DIR = join(root, dir);

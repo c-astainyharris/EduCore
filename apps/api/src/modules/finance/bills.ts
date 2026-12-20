@@ -18,6 +18,7 @@ import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { nextCounter } from "../students/routes.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
 import { refreshInvoice } from "./routes.js";
+import { remakeReceiptPdf } from "../files/links.js";
 
 /** Most students a whole-class bill run may cover in one request (D55). */
 export const BULK_LIMIT = 600;
@@ -527,6 +528,7 @@ export const billRoutes: RouteDef[] = [
         where: { id: p.id },
         data: { status: "verified", verified_by: ctx.user!.id, verified_at: ctx.services.now() },
       });
+      await remakeReceiptPdf(ctx, p.id);
       await audit(ctx, { action: "payment.verify", targetType: "payment", targetId: p.id, selfApproved });
       return { body: { ok: true } };
     },

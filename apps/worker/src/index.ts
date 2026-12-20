@@ -5,9 +5,11 @@ import { PgBoss } from "pg-boss";
 import { pino } from "pino";
 import { z } from "zod";
 import { createPrisma } from "@educore/db";
-import { createSmsProvider } from "./providers/sms.js";
+import { createSmsProvider } from "@educore/sms";
 import { processSms } from "./processors/sms.js";
-import { buildReceiptPdf } from "./processors/receipt.js";
+import { createFileStore } from "@educore/storage";
+import { storeReceiptPdf } from "./processors/receipt.js";
+import { storeReportCardPdf } from "./processors/reportCard.js";
 import { expireFeatures, purgeExpired } from "./processors/maintenance.js";
 
 const QUEUES = [
@@ -23,15 +25,22 @@ const QUEUES = [
 
 const env = z
   .object({
+    NODE_ENV: z.string().default("development"),
     DATABASE_URL: z.string().url(),
-    SMS_PROVIDER: z.string().default("console"),
+    SMS_PROVIDER: z.enum(["console", "orange", "twilio"]).default("console"),
+    SMS_FALLBACK_PROVIDER: z.enum(["", "console", "orange", "twilio"]).default(""),
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   })
   .parse(process.env);
 
 const log = pino({ level: env.LOG_LEVEL });
 const db = createPrisma(env.DATABASE_URL, { max: 5 });
-const sms = createSmsProvider(env.SMS_PROVIDER, log);
+if (env.NODE_ENV === "production" && [env.SMS_PROVIDER, env.SMS_FALLBACK_PROVIDER].includes("console"))
+  throw new Error("SMS_PROVIDER console sends nothing; use orange or twilio in production.");
+// Provider keys are read from the environment by the SMS package and never logged.
+const sms = createSmsProvider(process.env, log);
+// Where PDFs are kept (D67); local folder in development, S3 bucket in production.
+const files = createFileStore(process.env);
 
 async function main() {
   const boss = new PgBoss({
@@ -47,10 +56,11 @@ async function main() {
   await boss.work<{ schoolId: string; smsId: string }>("sms.send", async ([job]) => {
     const outcome = await processSms(db, sms, job!.data);
     if (typeof outcome === "object") {
+      // Quiet hours or a retry (1, 5, 30 minutes). One waiting job per message and wake-up time.
       await boss.sendAfter(
         "sms.send",
         job!.data,
-        { singletonKey: `retry:${job!.data.smsId}` },
+        { singletonKey: `wait:${job!.data.smsId}:${outcome.retryAt.getTime()}` },
         outcome.retryAt,
       );
     }
@@ -60,18 +70,18 @@ async function main() {
     );
   });
 
-  await boss.work<{ schoolId: string; paymentId: string }>("pdf.receipt", async ([job]) => {
-    const pdf = await buildReceiptPdf(db, job!.data);
-    if (!pdf)
-      log.warn(
-        { paymentId: job!.data.paymentId },
-        "Receipt PDF skipped: install Playwright Chromium to render PDFs",
-      );
-    else
-      log.info(
-        { paymentId: job!.data.paymentId, bytes: pdf.length },
-        "Receipt PDF rendered (storage upload is not built yet)",
-      );
+  const noBrowser =
+    "PDF skipped: install Playwright Chromium (or set PDF_BROWSER_CHANNEL=chrome) to make PDFs";
+  await boss.work<{ schoolId: string; paymentId: string; remake?: boolean }>("pdf.receipt", async ([job]) => {
+    const outcome = await storeReceiptPdf(db, files, job!.data);
+    if (outcome === "no_browser") log.warn({ paymentId: job!.data.paymentId }, noBrowser);
+    else log.info({ paymentId: job!.data.paymentId, outcome }, "pdf.receipt");
+  });
+
+  await boss.work<{ schoolId: string; cardId: string }>("pdf.report-cards", async ([job]) => {
+    const outcome = await storeReportCardPdf(db, files, job!.data);
+    if (outcome === "no_browser") log.warn({ cardId: job!.data.cardId }, noBrowser);
+    else log.info({ cardId: job!.data.cardId, outcome }, "pdf.report-cards");
   });
 
   await boss.work("features.grace", async () => {
@@ -81,7 +91,7 @@ async function main() {
   await boss.work("purge.expired", async () => log.info(await purgeExpired(db), "purge.expired"));
 
   // Jobs that are planned but not built yet: they fail loudly instead of pretending to work.
-  for (const q of ["pdf.report-cards", "bills.bulk", "import.run", "export.run"] as const) {
+  for (const q of ["bills.bulk", "import.run", "export.run"] as const) {
     await boss.work(q, async () => {
       throw new Error(`Job ${q} is not built yet (see docs/implementation-roadmap.md)`);
     });

@@ -6,6 +6,8 @@ import { uuidv7 } from "@educore/shared";
 import { AppError, errorBody } from "./http/errors.js";
 import { createHandler, sendError } from "./http/pipeline.js";
 import { ROUTES } from "./modules/index.js";
+import { smsWebhooks } from "./modules/messaging/webhooks.js";
+import { localFileDownloads } from "./modules/files/links.js";
 import type { Services } from "./services.js";
 
 export function createApp(services: Services) {
@@ -65,6 +67,12 @@ export function createApp(services: Services) {
       }),
     );
   }
+  // Signed 5-minute download links for the local file store (development only; D67).
+  app.use("/api/v1/files/local", localFileDownloads(services));
+  // Provider delivery reports: no session or cookie; each provider is checked its own way (D66).
+  app.use("/api/v1/webhooks/sms", smsWebhooks(services));
+  // A spreadsheet upload is sent as base64 JSON: up to 5 MB of file (STU-15) needs a larger body.
+  app.post("/api/v1/imports", express.json({ limit: "7mb" }));
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
@@ -76,12 +84,17 @@ export function createApp(services: Services) {
     res.status(404).json(errorBody(new AppError("NOT_FOUND"), String(res.locals.requestId)));
   });
   // Body-parser errors and anything unexpected.
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     const e = err as { type?: string; status?: number };
     if (e?.type === "entity.too.large")
       return void res
         .status(413)
-        .json(errorBody(new AppError("PAYLOAD_TOO_LARGE"), String(res.locals.requestId)));
+        .json(
+          errorBody(
+            new AppError(req.path.startsWith("/api/v1/imports") ? "IMPORT_TOO_LARGE" : "PAYLOAD_TOO_LARGE"),
+            String(res.locals.requestId),
+          ),
+        );
     if (e?.type === "entity.parse.failed")
       return void res
         .status(400)

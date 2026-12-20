@@ -18,6 +18,22 @@ const schema = z.object({
   FEATURE_FLAGS: z.string().default(""),
   JOBS_ENABLED: z.enum(["true", "false"]).default("true"),
   ERROR_TRACKING_DSN: z.string().optional(),
+  // SMS delivery reports (D66). The API's public address, as providers call it.
+  PUBLIC_API_URL: z.string().url().optional(),
+  // Secret part of the Orange delivery-report address: /api/v1/webhooks/sms/orange/<token>.
+  SMS_WEBHOOK_TOKEN: z.string().min(24, "SMS_WEBHOOK_TOKEN must be at least 24 characters").optional(),
+  // Used only to check Twilio's signature on delivery reports.
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  // Files (D67): "s3" for a private S3-compatible bucket, "local" for a folder (development only).
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_DIR: z.string().default(".storage"),
+  STORAGE_LINK_SECRET: z.string().min(32, "STORAGE_LINK_SECRET must be at least 32 characters").optional(),
+  STORAGE_ENDPOINT: z.string().optional(),
+  STORAGE_BUCKET: z.string().optional(),
+  STORAGE_ACCESS_KEY: z.string().optional(),
+  STORAGE_SECRET_KEY: z.string().optional(),
+  STORAGE_REGION: z.string().optional(),
+  STORAGE_PATH_STYLE: z.enum(["true", "false"]).default("false"),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -11,6 +11,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/table";
+import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 
@@ -25,7 +26,52 @@ export function ReportsPage() {
   );
 }
 
+interface SmsDetail {
+  id: string;
+  status: string;
+  toPhone: string;
+  parts: number;
+  attempts: number;
+  provider: string | null;
+  lastError: string | null;
+  history: { status: string; at: string; provider: string | null; detail: string | null }[];
+}
+
+/** One message's states, oldest first, with the provider's own word where there is one (COM-02). */
+function SmsHistoryDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const q = useQuery({
+    queryKey: ["sms", id],
+    enabled: !!id,
+    queryFn: () => api.get<SmsDetail>(`/sms-messages/${id}`),
+  });
+  return (
+    <Dialog open={!!id} onOpenChange={(o) => (o ? undefined : onClose())} title={t("messages.history")}>
+      {!q.data ? (
+        <Skeleton className="h-24" />
+      ) : (
+        <div className="grid gap-3">
+          <p className="text-sm text-ink-soft">
+            <span className="font-mono">{q.data.toPhone}</span> · {t("messages.parts", { n: q.data.parts })}
+            {q.data.provider ? ` · ${q.data.provider}` : ""}
+          </p>
+          <ol className="grid gap-2">
+            {q.data.history.map((h, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                <StatusBadge status={h.status} />
+                <span className="tabular-nums text-ink-soft">{new Date(h.at).toLocaleString()}</span>
+                {h.detail ? <span className="font-mono text-xs text-ink-soft">{h.detail}</span> : null}
+              </li>
+            ))}
+          </ol>
+          {q.data.status === "failed" ? <Alert tone="warning">{t("messages.failedHelp")}</Alert> : null}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 export function MessagesPage() {
+  const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ["sms"],
     queryFn: () =>
@@ -54,6 +100,7 @@ export function MessagesPage() {
           <DataTable
             rows={q.data!.data}
             rowKey={(r) => r.id}
+            onRowClick={(r) => setOpen(r.id)}
             mobileTitle={(r) => r.toPhone}
             columns={[
               {
@@ -73,6 +120,7 @@ export function MessagesPage() {
           />
         )}
       </Card>
+      <SmsHistoryDialog id={open} onClose={() => setOpen(null)} />
     </>
   );
 }

@@ -1,3 +1,7 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { LocalFileStore } from "@educore/storage";
 import request from "supertest";
 import pg from "pg";
 import { pino } from "pino";
@@ -41,11 +45,18 @@ export function testServices() {
       LOG_LEVEL: "silent",
     });
     db = createPrisma(urls.app, { max: 20 });
-    services = createServices(env, db, jobs, pino({ level: "silent" }));
+    // Files go to a throw-away folder; links are signed with a test secret (D67).
+    const files = new LocalFileStore(
+      mkdtempSync(path.join(tmpdir(), "educore-test-files-")),
+      TEST_LINK_SECRET,
+    );
+    services = createServices(env, db, jobs, pino({ level: "silent" }), files);
     services.now = () => new Date(TODAY);
   }
   return services;
 }
+
+export const TEST_LINK_SECRET = "test-file-link-secret-0123456789abcdef";
 
 export const app = () => createApp(testServices());
 

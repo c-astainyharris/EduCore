@@ -1156,6 +1156,19 @@ model Sessions {
   @@map("sessions")
 }
 
+model SmsMessageEvents {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  sms_id String @db.Uuid
+  status sms_status
+  provider String?
+  detail String?
+  at DateTime @default(now()) @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([school_id, id])
+  @@map("sms_message_events")
+}
+
 model SmsMessages {
   id String @id @db.Uuid
   school_id String @db.Uuid
@@ -1179,6 +1192,16 @@ model SmsMessages {
   @@unique([school_id, id])
   @@unique([school_id, dedupe_key])
   @@map("sms_messages")
+}
+
+model SmsProviderRefs {
+  provider String
+  provider_id String
+  school_id String @db.Uuid
+  sms_id String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@id([provider, provider_id])
+  @@map("sms_provider_refs")
 }
 
 model StudentDocuments {

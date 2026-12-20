@@ -18,6 +18,7 @@ import { Field, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { useClassAndTerm } from "./results";
 import { t } from "@/words";
+import { PdfDownloadButton } from "@/components/PdfDownload";
 import { PageHeader } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -224,6 +225,7 @@ function StaffCardDialog({
       snapshot={q.data?.snapshot}
       error={q.error}
       onClose={onClose}
+      pdfPath={`/report-cards/${id}/pdf`}
       extra={
         q.data && q.data.versions.length > 1 ? (
           <Field label={t("cards.versions")}>
@@ -251,12 +253,15 @@ export function CardPrintDialog({
   error,
   onClose,
   extra,
+  pdfPath,
 }: {
   title: string;
   snapshot?: ReportCardData;
   error?: unknown;
   onClose: () => void;
   extra?: ReactNode;
+  /** Where to ask for the kept PDF's download link (D67). */
+  pdfPath?: string;
 }) {
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const html = useMemo(() => (snapshot ? renderReportCard(snapshot) : null), [snapshot]);
@@ -270,6 +275,7 @@ export function CardPrintDialog({
           <Button variant="secondary" onClick={onClose}>
             {t("action.close")}
           </Button>
+          {pdfPath && html ? <PdfDownloadButton path={pdfPath} size="md" /> : null}
           <Button
             disabled={!html}
             icon={<Printer className="h-4 w-4" aria-hidden />}

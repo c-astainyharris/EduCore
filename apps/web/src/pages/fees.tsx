@@ -18,6 +18,7 @@ import { Money } from "@/components/ui/money";
 import { useToast } from "@/components/ui/toast";
 import { fullName, useStudentSearch } from "./students";
 import { ReceiptButton } from "./bills";
+import { PdfDownloadButton } from "@/components/PdfDownload";
 
 const METHOD_WORD = {
   cash: "money.methodCash",
@@ -49,6 +50,7 @@ export interface Statement {
     receivedOn: string;
     status: string;
     receiptNumber: string | null;
+    receiptId: string | null;
   }[];
 }
 
@@ -232,7 +234,13 @@ function StatementView({ s, onChange }: { s: Statement; onChange: () => void }) 
               {
                 key: "rc2",
                 header: <span className="sr-only">{t("money.receipt")}</span>,
-                cell: (p) => (p.receiptNumber ? <ReceiptButton paymentId={p.id} /> : null),
+                cell: (p) =>
+                  p.receiptNumber ? (
+                    <span className="flex gap-1">
+                      <ReceiptButton paymentId={p.id} />
+                      {p.receiptId ? <PdfDownloadButton path={`/receipts/${p.receiptId}/pdf`} /> : null}
+                    </span>
+                  ) : null,
               },
               {
                 key: "x",

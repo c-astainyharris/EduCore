@@ -22,7 +22,9 @@ export async function renderPdf(html: string, opts: PdfOptions = {}): Promise<Bu
       "PDF rendering needs Playwright: run `pnpm --filter @educore/worker exec playwright install chromium`.",
     );
   }
-  const browser = await chromium.launch();
+  // PDF_BROWSER_CHANNEL=chrome uses an installed Google Chrome instead of Playwright's own Chromium.
+  const channel = process.env.PDF_BROWSER_CHANNEL;
+  const browser = await chromium.launch(channel ? { channel } : undefined);
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: "load" });

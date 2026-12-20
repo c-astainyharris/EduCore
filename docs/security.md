@@ -27,6 +27,9 @@ This document lists the controls that are **built and tested** in this repositor
 | Student who died | Their own sign-in is turned off and their sessions ended; staff accounts are never touched by this path | `students/changes.ts` | — |
 | Report cards | Class lists and printing need report.read for the whole school, checked on the server; teachers (own classes only) are refused. Students and parents reach only cards of students they may see, after the release delay; every opening is written to `portal_download_logs` | `grades/reportCards.ts`, `portal/routes.ts` | `reportcards.test.ts` |
 | Report downloads | Excel and CSV of attendance lists are logged in `data_export_logs` (who, what, rows); CSV cells starting with = + - @ or a tab get a leading apostrophe so a spreadsheet does not run them | `http/tableExport.ts` | `attendance-reports.test.ts` |
+| Spreadsheet import | Request bodies are limited to 1 MB, except `POST /imports` (7 MB, for a 5 MB file as base64); larger gives IMPORT_TOO_LARGE. Files over 5,000 rows are refused. The file is read as data only: formula cells are kept as their text and never run, and the rows-to-fix download uses the same CSV guard. Only principal, vice principal and registrar hold `import.run` | `app.ts`, `students/import.ts` | `import.test.ts` |
+| SMS delivery reports | No session or cookie. Orange: the address carries `SMS_WEBHOOK_TOKEN` (24+ characters, compared in constant time; wrong token → 404). Twilio: `X-Twilio-Signature` checked over `PUBLIC_API_URL` + path and the form fields (wrong → 403). Without the setting, the address does not exist. A report changes only the message whose provider id it names, inside that message's school; the lookup table holds ids only and rows can be written only inside their own school. Logs hold provider and ids, never phone numbers or text. Provider keys live only in the worker's environment | `messaging/webhooks.ts`, `packages/sms`, migration `…_sms_delivery` | `sms-delivery.test.ts`, `providers.test.ts` |
+| Files and download links | Private bucket; type read from the bytes (PDF, JPEG, PNG, XLSX only), size limits, SHA-256; keys carry no personal details; links made only after the route's permission check (staff permission, or the parent's own child for the portal, logged), valid 5 minutes, sent as attachments; local-store links are HMAC-signed and served with `nosniff`, `no-store` and a sandbox CSP; the local store is refused in production; uploaded files are marked not scanned and never shown in the browser | `packages/storage`, `files/links.ts` | `storage.test.ts`, `files.test.ts` |
 | Seed | Refuses `NODE_ENV=production`; fictional data only | `prisma/seed` | — |
 | Frontend | No secrets or `VITE_*` keys; service worker never caches API answers; offline data keyed by user and cleared on sign-out | `apps/web` | `sync.test.ts` |
 
@@ -37,7 +40,8 @@ This document lists the controls that are **built and tested** in this repositor
 ## 3. Planned (not built yet)
 
 - Changing your own password while signed in (AUTH-02) — the route answers 501.
-- Parent SMS codes are limited to 3 per phone and 10 per network address per hour; a real SMS provider is still needed.
+- Parent SMS codes are limited to 3 per phone and 10 per network address per hour.
+- SMS providers are built but not yet tested on the live Liberian networks (D66).
 - A parent changing their own sign-in number, with a code sent to the new number (D57).
 - EduCore support access grants (PLAT-04) and the support audit view.
 - File uploads to S3 with virus scanning and signed URLs (STU-05).

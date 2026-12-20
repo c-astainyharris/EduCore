@@ -2,6 +2,7 @@
 import type { PrismaClient } from "@educore/db";
 import { renderPdf, renderReceipt } from "@educore/pdf";
 import { formatMoney, t } from "@educore/shared";
+import { saveFile, type FileStore } from "@educore/storage";
 import { inSchool } from "../tenant.js";
 
 export async function buildReceiptHtml(
@@ -54,16 +55,51 @@ export async function buildReceiptHtml(
   });
 }
 
+export type Render = (html: string) => Promise<Buffer>;
+
 /** Renders the PDF when Playwright's Chromium is installed; otherwise returns null and logs why. */
 export async function buildReceiptPdf(
   db: PrismaClient,
   data: { schoolId: string; paymentId: string },
+  render: Render = renderPdf,
 ): Promise<Buffer | null> {
   const html = await buildReceiptHtml(db, data);
   try {
-    return await renderPdf(html);
+    return await render(html);
   } catch (e) {
     if (/needs Playwright/.test(String((e as Error).message))) return null;
     throw e;
   }
+}
+
+/**
+ * pdf.receipt: render the receipt and keep it (D67). A receipt is made again when its payment is
+ * reversed, so the kept copy always shows what the payment is now.
+ */
+export async function storeReceiptPdf(
+  db: PrismaClient,
+  store: FileStore,
+  data: { schoolId: string; paymentId: string; remake?: boolean },
+  render: Render = renderPdf,
+  now = new Date(),
+): Promise<"stored" | "already_stored" | "no_browser"> {
+  const has = await inSchool(db, data.schoolId, "fees", (tx) =>
+    tx.receipts.findUniqueOrThrow({ where: { payment_id: data.paymentId } }),
+  );
+  if (has.file_id && !data.remake) return "already_stored";
+  const pdf = await buildReceiptPdf(db, data, render);
+  if (!pdf) return "no_browser";
+  await inSchool(db, data.schoolId, "fees", async (tx) => {
+    const f = await saveFile(tx, store, {
+      schoolId: data.schoolId,
+      data: pdf,
+      kind: "receipt",
+      allow: ["pdf"],
+      scan: "generated",
+      createdBy: null,
+      now,
+    });
+    await tx.receipts.update({ where: { payment_id: data.paymentId }, data: { file_id: f.id } });
+  });
+  return "stored";
 }

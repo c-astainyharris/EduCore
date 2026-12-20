@@ -16,6 +16,7 @@ import { withIdempotency } from "../../http/idempotency.js";
 import { dateOnly, idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { QUEUES } from "../../jobs/queue.js";
+import { remakeReceiptPdf } from "../files/links.js";
 import { nextCounter } from "../students/routes.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
 import { billRoutes } from "./bills.js";
@@ -218,6 +219,7 @@ export const financeRoutes: RouteDef[] = [
             receivedOn: isoDay(p.received_on),
             status: p.status,
             receiptNumber: receipts.find((r) => r.payment_id === p.id)?.number ?? null,
+            receiptId: receipts.find((r) => r.payment_id === p.id)?.id ?? null,
           })),
         },
       };
@@ -306,6 +308,7 @@ export const financeRoutes: RouteDef[] = [
         where: { payment_id: payment.id, voided_at: null },
         data: { voided_at: ctx.services.now() },
       });
+      await remakeReceiptPdf(ctx, payment.id);
       const allocations = await ctx.tx.paymentAllocations.findMany({ where: { payment_id: payment.id } });
       for (const a of allocations) await refreshInvoice(ctx, a.invoice_id);
       await audit(ctx, {
@@ -443,13 +446,6 @@ export const financeRoutes: RouteDef[] = [
     "fees",
     "invoice.void.request",
     "Ask to cancel a bill (FIN-12)",
-  ),
-  planned(
-    "get",
-    "/receipts/:id/pdf",
-    "fees",
-    { anyOf: ["finance.read", "payment.record"] },
-    "Receipt PDF (FIN-07)",
   ),
   planned(
     "post",

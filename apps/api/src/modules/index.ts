@@ -15,6 +15,7 @@ import { reportingRoutes } from "./reporting/routes.js";
 import { auditRoutes } from "./audit/routes.js";
 import { messagingRoutes } from "./messaging/routes.js";
 import { healthRoutes } from "./health/routes.js";
+import { fileRoutes } from "./files/links.js";
 
 /** The single route registry; checked by T12 (every route declares feature and permission). */
 export const ROUTES: RouteDef[] = [
@@ -34,4 +35,5 @@ export const ROUTES: RouteDef[] = [
   ...reportingRoutes,
   ...auditRoutes,
   ...messagingRoutes,
+  ...fileRoutes,
 ];

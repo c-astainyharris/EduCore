@@ -11,6 +11,7 @@ import {
 import {
   hasPermission,
   isUsable,
+  rollChangeSchema,
   rollSubmitSchema,
   t,
   uuid,
@@ -21,8 +22,8 @@ import {
 import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { withIdempotency } from "../../http/idempotency.js";
-import { isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { idParam, isoDay } from "../../http/params.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { QUEUES } from "../../jobs/queue.js";
 import { sectionLabels, teacherSectionIds } from "../students/routes.js";
 
@@ -113,6 +114,14 @@ async function submitRoll(ctx: RequestCtx, body: RollSubmitInput) {
         select: { student_id: true, status: true },
       })
     : [];
+  // ATT-05: changing an earlier day's roll needs a reason, kept with before and after.
+  const willChange = records.some(
+    (r) => before.find((b) => b.student_id === r.studentId)?.status !== r.status,
+  );
+  if (current && body.date < today && willChange && !body.changeReason)
+    throw new AppError("VALIDATION_FAILED", {
+      fields: { changeReason: "Say why this earlier roll is changing (at least 10 characters)" },
+    });
   if (!current) {
     await ctx.tx.attendanceSessions.create({
       data: {
@@ -151,6 +160,7 @@ async function submitRoll(ctx: RequestCtx, body: RollSubmitInput) {
     action: current ? "attendance.change" : "attendance.submit",
     targetType: "attendance_session",
     targetId: sessionId,
+    reason: body.changeReason ?? null,
     diff: { date: body.date, version, changed },
   });
 
@@ -331,13 +341,26 @@ export const attendanceRoutes: RouteDef[] = [
         }),
       ),
   }),
-  planned(
-    "patch",
-    "/attendance/rolls/:id",
-    "attendance",
-    "attendance.mark",
-    "Change a past roll with a reason (ATT-05)",
-  ),
+  route({
+    method: "patch",
+    path: "/attendance/rolls/:id",
+    feature: "attendance",
+    permission: "attendance.mark",
+    body: rollChangeSchema,
+    summary: "Change a roll with a reason; older than 7 days needs attendance.amend.old (ATT-05)",
+    handler: async (ctx, { params, body }) => {
+      const session = await ctx.tx.attendanceSessions.findUnique({ where: { id: idParam(params) } });
+      if (!session) throw new AppError("NOT_FOUND");
+      return submitRoll(ctx, {
+        sectionId: session.section_id,
+        date: isoDay(session.date),
+        baseVersion: body.version,
+        capturedAt: ctx.services.now().toISOString(),
+        changeReason: body.reason,
+        records: body.records,
+      });
+    },
+  }),
 ];
 
 export { Prisma };

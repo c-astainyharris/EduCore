@@ -4,7 +4,7 @@
 //   Peter  MATH  P1 80  P2 90  P3 70  exam 60  → semester 75     ENG 60 everywhere → 60
 //   Ann    MATH  P1 90  P2 91  P3 92  exam 100 → semester 93     ENG 100 → 100
 import { beforeAll, describe, expect, it } from "vitest";
-import { adminSql, PHONES, signIn } from "./helpers.js";
+import { adminSql, jobs, PHONES, signIn } from "./helpers.js";
 
 let sectionId = "";
 let semesterId = "";
@@ -152,6 +152,9 @@ describe("report cards are made by the system, not by teachers (D59)", () => {
     const math = snap.subjects.find((s) => s.name.startsWith("Math"))!;
     expect(math.periods).toEqual([80, null, null, null, null, null]);
     expect(await cardsOf(ids.Ann!)).toHaveLength(1);
+    // The worker is asked to keep a PDF of each new card (D67).
+    const asked = jobs.sent.filter((j) => j.name === "pdf.report-cards").map((j) => j.data.cardId);
+    expect(asked).toContain((card as { id: string }).id);
   });
 
   it("teachers cannot list, make or open report cards; the registrar can", async () => {

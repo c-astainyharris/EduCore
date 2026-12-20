@@ -97,6 +97,15 @@ export function AttendancePage() {
   }, [section, saved.data]);
 
   const roster = section?.roster ?? [];
+  // ATT-05: changing an earlier day's roll needs a reason.
+  const [changeReason, setChangeReason] = useState("");
+  const changesPast =
+    date < todayIso() &&
+    (saved.data?.version ?? 0) > 0 &&
+    roster.some(
+      (st) =>
+        (saved.data?.students.find((x) => x.id === st.id)?.status ?? null) !== (marks[st.id]?.status ?? null),
+    );
   const unmarked = roster.filter((s) => !marks[s.id]?.status).length;
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -118,6 +127,7 @@ export function AttendancePage() {
     );
     if (unmarked > 0) return setError(t("attendance.markEveryone", { count: unmarked }));
     if (missingReason) return setError(t("attendance.reasonNeeded", { name: missingReason.name }));
+    if (changesPast && changeReason.trim().length < 10) return setError(t("attendance.changeReasonNeeded"));
     setSaving(true);
     try {
       await queueRoll({
@@ -127,6 +137,7 @@ export function AttendancePage() {
         date,
         baseVersion: saved.data?.version ?? 0,
         capturedAt: new Date().toISOString(),
+        ...(changesPast ? { changeReason: changeReason.trim() } : {}),
         records: roster.map((s) => ({
           studentId: s.id,
           status: marks[s.id]!.status!,
@@ -138,6 +149,7 @@ export function AttendancePage() {
         if (st.pending + st.conflicts + st.failed === 0) toast("success", t("attendance.sent"));
         else toast("danger", t("attendance.savedOnPhone"));
         await qc.invalidateQueries({ queryKey: ["roll", sectionId, date] });
+        setChangeReason("");
       } else {
         toast("success", t("attendance.savedOnPhone"));
       }
@@ -310,6 +322,15 @@ export function AttendancePage() {
               {online ? t("action.saveRoll") : t("attendance.saveOnPhone")}
             </Button>
           </div>
+          {changesPast ? (
+            <div className="px-4 pb-4">
+              <Field label={t("attendance.changeReason")} hint={t("attendance.changeReasonHint")} required>
+                {(p) => (
+                  <Input {...p} value={changeReason} onChange={(e) => setChangeReason(e.target.value)} />
+                )}
+              </Field>
+            </div>
+          ) : null}
           {error ? (
             <div className="px-4 pb-4">
               <Alert tone="danger">{error}</Alert>

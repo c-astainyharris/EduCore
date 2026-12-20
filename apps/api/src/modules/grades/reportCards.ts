@@ -9,6 +9,7 @@ import type { ReportCardData } from "@educore/pdf";
 import { AppError } from "../../http/errors.js";
 import { isoDay } from "../../http/params.js";
 import type { RequestCtx } from "../../http/registry.js";
+import { QUEUES } from "../../jobs/queue.js";
 import { nextCounter } from "../students/routes.js";
 import { schemeForSection } from "./results.js";
 
@@ -401,9 +402,10 @@ export async function issueCard(ctx: RequestCtx, studentId: string, term: Term):
   snapshot.reference = reference;
   const now = ctx.services.now();
   const delayHours = Number(ctx.school!.settings.portal_release_delay_hours ?? 0);
+  const id = uuidv7();
   await ctx.tx.reportCards.create({
     data: {
-      id: uuidv7(),
+      id,
       school_id: ctx.school!.id,
       student_id: studentId,
       scope: term.scope,
@@ -417,6 +419,13 @@ export async function issueCard(ctx: RequestCtx, studentId: string, term: Term):
       created_by: ctx.user!.id,
     },
   });
+  // The worker keeps a PDF of this version (D67).
+  await ctx.services.jobs.send(
+    ctx.tx,
+    QUEUES.pdfReportCards,
+    { schoolId: ctx.school!.id, cardId: id },
+    { singletonKey: `card:${id}` },
+  );
   return last ? "new_version" : "made";
 }
 

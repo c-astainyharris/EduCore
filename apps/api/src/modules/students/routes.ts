@@ -13,6 +13,7 @@ import { idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { enrollmentHistory, studentChangeRoutes } from "./changes.js";
 import { yearStartRoutes } from "./yearStart.js";
+import { importRoutes } from "./import.js";
 
 /** Students a teacher may see: active enrollments in sections assigned to them this year (STU-05, T3). */
 export async function teacherSectionIds(tx: Tx, membershipId: string): Promise<string[]> {
@@ -70,6 +71,7 @@ export async function sectionLabels(tx: Tx, sectionIds: string[]) {
 export const studentsRoutes: RouteDef[] = [
   ...studentChangeRoutes,
   ...yearStartRoutes,
+  ...importRoutes,
   route({
     method: "get",
     path: "/students",
@@ -362,10 +364,6 @@ export const studentsRoutes: RouteDef[] = [
     "student.write",
     "Upload a document, PDF or JPEG up to 5 MB (STU-05)",
   ),
-  planned("get", "/imports/template", "core", "import.run", "Download the XLSX import template (9.5)"),
-  planned("post", "/imports", "core", "import.run", "Upload a student list (STU-15)"),
-  planned("get", "/imports/:id", "core", "import.run", "Import preview with row errors (STU-15)"),
-  planned("post", "/imports/:id/confirm", "core", "import.run", "Write valid rows (STU-16, STU-17)"),
 ];
 
 async function likelyDuplicates(tx: Tx, first: string, last: string, dob: string, phones: string[]) {

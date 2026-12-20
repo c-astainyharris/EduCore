@@ -14,6 +14,8 @@
     "@educore/db": "workspace:*",
     "@educore/pdf": "workspace:*",
     "@educore/shared": "workspace:*",
+    "@educore/sms": "workspace:*",
+    "@educore/storage": "workspace:*",
     "@opentelemetry/api": "1.10.0",
     "dotenv": "17.4.2",
     "pg-boss": "12.42.0",

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Search, UserPlus } from "lucide-react";
+import { ArrowLeft, FileSpreadsheet, Plus, Search, UserPlus } from "lucide-react";
 import { admissionCreateSchema, type AdmissionCreateInput } from "@educore/shared";
 import { t } from "@/words";
 import { api, isApiError } from "@/services/api";
@@ -80,13 +80,25 @@ export function StudentsPage() {
         title={t("nav.students")}
         help={t("help.students")}
         action={
-          can("admission.manage") ? (
-            <Button asChild>
-              <Link to="/students/new">
-                <UserPlus className="h-5 w-5" aria-hidden />
-                {t("action.addStudent")}
-              </Link>
-            </Button>
+          can("admission.manage") || can("import.run") ? (
+            <div className="flex flex-wrap gap-2">
+              {can("import.run") ? (
+                <Button asChild variant="secondary">
+                  <Link to="/students/import">
+                    <FileSpreadsheet className="h-5 w-5" aria-hidden />
+                    {t("import.open")}
+                  </Link>
+                </Button>
+              ) : null}
+              {can("admission.manage") ? (
+                <Button asChild>
+                  <Link to="/students/new">
+                    <UserPlus className="h-5 w-5" aria-hidden />
+                    {t("action.addStudent")}
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
           ) : null
         }
       />

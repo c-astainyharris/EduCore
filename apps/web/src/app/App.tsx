@@ -20,6 +20,7 @@ import { AdmissionPage, StudentProfilePage, StudentsPage } from "@/pages/student
 import { LevelsPage, SubjectsPage, YearsPage } from "@/pages/setup";
 import { ClassSetupPage } from "@/pages/setupClasses";
 import { YearStartPage } from "@/pages/newYear";
+import { ImportStudentsPage } from "@/pages/importStudents";
 import { AttendancePage } from "@/pages/attendance";
 import { AttendanceReportsPage } from "@/pages/attendanceReports";
 import { GradesheetPage, GradesheetsPage } from "@/pages/gradesheets";
@@ -118,6 +119,14 @@ export function AppRoutes() {
           element={
             <Need perm="student.read">
               <StudentsPage />
+            </Need>
+          }
+        />
+        <Route
+          path="students/import"
+          element={
+            <Need perm="import.run">
+              <ImportStudentsPage />
             </Need>
           }
         />

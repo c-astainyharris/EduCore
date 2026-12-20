@@ -5,6 +5,7 @@ import { idParam, isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { viewableStudentIds } from "./access.js";
 import { portalAccountRoutes } from "./accounts.js";
+import { linkResult, receiptLink, reportCardLink } from "../files/links.js";
 import { cardForPrint, termName } from "../grades/reportCards.js";
 import { uuidv7 } from "@educore/shared";
 
@@ -140,6 +141,9 @@ export const portalRoutes: RouteDef[] = [
         where: { student_id: id },
         orderBy: { received_on: "asc" },
       });
+      const receipts = await ctx.tx.receipts.findMany({
+        where: { payment_id: { in: payments.map((p) => p.id) } },
+      });
       return {
         body: {
           owed: totalsByCurrency(
@@ -158,6 +162,8 @@ export const portalRoutes: RouteDef[] = [
             amountMinor: Number(p.amount_minor),
             receivedOn: isoDay(p.received_on),
             status: p.status,
+            receiptId: receipts.find((r) => r.payment_id === p.id)?.id ?? null,
+            receiptNumber: receipts.find((r) => r.payment_id === p.id)?.number ?? null,
           })),
         },
       };
@@ -222,13 +228,64 @@ export const portalRoutes: RouteDef[] = [
       return { body: { snapshot } };
     },
   }),
-  planned(
-    "get",
-    "/portal/receipts/:id/pdf",
-    "portal",
-    "portal.fees.read",
-    "Download a receipt, logged (PRT-09)",
-  ),
+  route({
+    method: "get",
+    path: "/portal/receipts/:id/pdf",
+    feature: "portal",
+    permission: "portal.fees.read",
+    summary: "A 5-minute download link for a receipt of the parent's own child; logged (PRT-09, D67)",
+    handler: async (ctx, { params }) => {
+      if (!isUsable(ctx.features, "fees"))
+        throw new AppError("FEATURE_OFF", { details: { feature: "fees" } });
+      const id = idParam(params);
+      const link = await receiptLink(ctx, id, await visible(ctx));
+      const r = await ctx.tx.receipts.findUniqueOrThrow({ where: { id } });
+      const p = await ctx.tx.payments.findUniqueOrThrow({
+        where: { id: r.payment_id },
+        select: { student_id: true },
+      });
+      await ctx.tx.portalDownloadLogs.create({
+        data: {
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          user_id: ctx.user!.id,
+          student_id: p.student_id,
+          document_kind: "receipt",
+          document_id: r.id,
+          created_by: ctx.user!.id,
+        },
+      });
+      return linkResult(link);
+    },
+  }),
+  route({
+    method: "get",
+    path: "/portal/report-cards/:id/pdf",
+    feature: "portal",
+    permission: "portal.report_cards.read",
+    summary: "A 5-minute download link for the child's report card PDF; logged (PRT-09, D59, D67)",
+    handler: async (ctx, { params }) => {
+      if (!isUsable(ctx.features, "report_cards"))
+        throw new AppError("FEATURE_OFF", { details: { feature: "report_cards" } });
+      const card = await ctx.tx.reportCards.findUnique({ where: { id: idParam(params) } });
+      const allowed = await visible(ctx);
+      if (!card || !allowed.includes(card.student_id) || card.visible_from > ctx.services.now())
+        throw new AppError("NOT_FOUND");
+      const link = await reportCardLink(ctx, card.id);
+      await ctx.tx.portalDownloadLogs.create({
+        data: {
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          user_id: ctx.user!.id,
+          student_id: card.student_id,
+          document_kind: "report_card_pdf",
+          document_id: card.id,
+          created_by: ctx.user!.id,
+        },
+      });
+      return linkResult(link);
+    },
+  }),
   planned(
     "get",
     "/portal/students/:id/messages",

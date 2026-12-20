@@ -24,14 +24,13 @@ Status as of this scaffold (December 2026). "Built" means code plus automated te
 ## 2. Next steps, in order
 
 **Step 1 — finish what schools need in the first term (release 1 must-haves)**
-1. Change a past roll with a reason (ATT-05).
-2. Spreadsheet import of students and parents (STU-15..17).
+All built. See the list below.
 
-Done in December 2026: fee structures and bills, with bulk bills for a class (FIN-01..03, D55); payment checking for mobile money and bank payments (FIN-05); receipt printing from a student's payments (FIN-07). Student changes: details, parents, moving class, leaving and coming back (STU-07..12, D56, D57). Results page: period, semester and year results, rank and class position, release a whole class, printed grade list and Excel (RES-05, RES-07 broadsheet, RES-08, D58). Report cards made by the system when every subject is released, printed by school-wide staff, students and parents; teachers never make them (RES-07, PRT-09, D59). Conduct, progress and remarks: class teachers fill their own class per period, the principal adds semester remarks, cards already made update themselves, and a school switch turns the conduct rows off (D53, RES-09, D60). School setup: classes, sections, subjects, class subjects and teacher assignments made by each school (SCH-03, SCH-04, SCH-06, D61). Promotion rules per level and summer school (STU-13, D62). Attendance reports: one day, month register, one student; print, Excel and CSV (13.3, ATT-09, D63). New school year and year start (SCH-02, STU-14, D64).
+Done in December 2026: fee structures and bills, with bulk bills for a class (FIN-01..03, D55); payment checking for mobile money and bank payments (FIN-05); receipt printing from a student's payments (FIN-07). Student changes: details, parents, moving class, leaving and coming back (STU-07..12, D56, D57). Results page: period, semester and year results, rank and class position, release a whole class, printed grade list and Excel (RES-05, RES-07 broadsheet, RES-08, D58). Report cards made by the system when every subject is released, printed by school-wide staff, students and parents; teachers never make them (RES-07, PRT-09, D59). Conduct, progress and remarks: class teachers fill their own class per period, the principal adds semester remarks, cards already made update themselves, and a school switch turns the conduct rows off (D53, RES-09, D60). School setup: classes, sections, subjects, class subjects and teacher assignments made by each school (SCH-03, SCH-04, SCH-06, D61). Promotion rules per level and summer school (STU-13, D62). Attendance reports: one day, month register, one student; print, Excel and CSV (13.3, ATT-09, D63). New school year and year start (SCH-02, STU-14, D64). Changing an earlier roll with a reason (ATT-05). Spreadsheet import of students and parents (STU-15..17, D65). SMS providers Orange Liberia and Twilio with fallback, retries and delivery reports (COM-02, D66). File storage with signed links, and kept receipt and report card PDFs (D67).
 
 **Step 2 — make it safe to run for real**
-1. Real SMS provider adapter (Liberian aggregator) with delivery reports.
-2. S3 storage for documents, report cards and receipts; signed download links.
+1. Test SMS on the live networks: send to Orange and Lonestar MTN phones through Orange and Twilio, and record the results in D66 (needs accounts and credit).
+2. Try file storage against the live bucket: upload, download and expiry of a link; record it in D67.
 3. Production deployment: reverse proxy with TLS and CSP, backups with point-in-time recovery, restore drill, monitoring and alerts.
 4. Password reset, support access grants, data export.
 5. Longer common-password list; MFA key rotation tool.

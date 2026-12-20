@@ -68,3 +68,31 @@ test("a receipt can be printed from a student's payments (FIN-07)", async ({ pag
   await expect(frame.getByText(/Hawa/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: words["action.printA4"] })).toBeVisible();
 });
+
+// Needs the worker running: it makes the PDF with Chromium (D67).
+test("a receipt PDF is kept and downloads through a short link (FIN-07, D67)", async ({ page }) => {
+  await signIn(page, "0770000014", { mfa: true });
+  await expect(page.getByRole("heading", { name: /Good day/ })).toBeVisible();
+  await page.goto("/fees");
+  await page.getByPlaceholder(words["money.findStudent"]).fill("Hawa");
+  await page
+    .getByRole("button", { name: /Hawa .*Sirleaf/ })
+    .first()
+    .click();
+  const button = page
+    .getByRole("button", { name: words["action.downloadPdf"] })
+    .locator("visible=true")
+    .first();
+  // The first ask may find the PDF still being made; the worker makes it within seconds.
+  let download = null;
+  for (let i = 0; i < 10 && !download; i++) {
+    const wait = page.waitForEvent("download", { timeout: 3000 }).catch(() => null);
+    await button.click();
+    download = await wait;
+  }
+  expect(download).not.toBeNull();
+  expect(download!.suggestedFilename()).toMatch(/^Receipt RCP-\d{6}\.pdf$/);
+  const path = await download!.path();
+  const { readFileSync } = await import("node:fs");
+  expect(readFileSync(path).subarray(0, 5).toString()).toBe("%PDF-");
+});

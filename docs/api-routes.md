@@ -1,6 +1,6 @@
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 59 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 138 routes are built; 52 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -86,6 +86,11 @@ Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 5
 | POST | `/year-starts/:id/continue` | core | enrollment.manage | yes | Do the next batch of 200; safe to repeat after an interruption (STU-14) |
 | GET | `/year-starts/:id` | core | enrollment.manage | yes | Progress of a year start (STU-14) |
 | POST | `/academic-years/:id/make-current` | core | enrollment.manage | yes | Make the new year current and close the old one; only after a finished year start (9.4) |
+| GET | `/imports/template` | core | import.run | yes | Download the Excel template, with this school's class names (9.5) |
+| POST | `/imports` | core | import.run | yes | Upload a filled template; every row is checked and nothing is written yet (STU-15) |
+| GET | `/imports/:id` | core | import.run | yes | An import's preview: rows that are new, already here, or with problems (STU-15) |
+| POST | `/imports/:id/confirm` | core | import.run | yes | Write the next batch of valid new rows; rows with problems are never written (STU-16, D65) |
+| GET | `/imports/:id/errors` | core | import.run | yes | Download the rows with problems, with a Problem column, to fix and upload again (9.5, STU-17) |
 | GET | `/students` | core | student.read | yes | Search students by name, student number or parent phone (STU-06) |
 | GET | `/students/:id` | core | student.read | yes | One student; teachers see own sections only, Finance Officer billing fields only (STU-05) |
 | POST | `/admissions` | core | admission.manage | yes | Start an application for a new student (STU-01) |
@@ -97,14 +102,10 @@ Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 5
 | POST | `/admissions/:id/reject` | core | admission.manage | planned | Reject with a reason (STU-02) |
 | GET | `/students/:id/duplicates` | core | student.write | planned | Likely duplicates (STU-03) |
 | POST | `/students/:id/documents` | core | student.write | planned | Upload a document, PDF or JPEG up to 5 MB (STU-05) |
-| GET | `/imports/template` | core | import.run | planned | Download the XLSX import template (9.5) |
-| POST | `/imports` | core | import.run | planned | Upload a student list (STU-15) |
-| GET | `/imports/:id` | core | import.run | planned | Import preview with row errors (STU-15) |
-| POST | `/imports/:id/confirm` | core | import.run | planned | Write valid rows (STU-16, STU-17) |
 | GET | `/attendance/sections` | attendance | attendance.mark | yes | Sections this user can take attendance for, with roster for offline caching (16.3) |
 | GET | `/attendance/roster` | attendance | attendance.mark | yes | Roster and saved statuses for one section and date (ATT-01) |
 | POST | `/attendance/rolls` | attendance | attendance.mark | yes | Submit a roll; Idempotency-Key = device operation ID; baseVersion conflict = 409 (10.2) |
-| PATCH | `/attendance/rolls/:id` | attendance | attendance.mark | planned | Change a past roll with a reason (ATT-05) |
+| PATCH | `/attendance/rolls/:id` | attendance | attendance.mark | yes | Change a roll with a reason; older than 7 days needs attendance.amend.old (ATT-05) |
 | GET | `/attendance/reports/daily` | attendance | attendance.mark | yes | One day by class: rolls taken, present rate, classes with no roll, students often absent (13.3, ATT-09) |
 | GET | `/attendance/reports/monthly` | attendance | attendance.mark | yes | A class's attendance register for one month: each school day per student, with totals (13.3) |
 | GET | `/attendance/reports/student` | attendance | attendance.mark | yes | One student's attendance history with totals and days with no roll (13.3) |
@@ -155,7 +156,6 @@ Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 5
 | GET | `/approvals` | core | any of: reversal.approve, discount.approve, invoice.void.approve, correction.approve, grades.release | yes | Everything waiting for approval in one list (13.2, 16.2) |
 | POST | `/invoices/:id/discounts` | fees | discount.request | planned | Ask to reduce a fee (FIN-11) |
 | POST | `/invoices/:id/void-requests` | fees | invoice.void.request | planned | Ask to cancel a bill (FIN-12) |
-| GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | planned | Receipt PDF (FIN-07) |
 | POST | `/discounts/:id/approve` | fees | discount.approve | planned | Approve a fee reduction (FIN-11, SOD-01) |
 | POST | `/discounts/:id/reject` | fees | discount.approve | planned | Say no to a fee reduction |
 | POST | `/reversals/:id/reject` | fees | reversal.approve | planned | Say no to a payment cancellation |
@@ -180,7 +180,8 @@ Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 5
 | GET | `/portal/students/:id/statement` | portal | portal.fees.read | yes | Bills, payments and balance per currency (13.6.2) |
 | GET | `/portal/students/:id/report-cards` | portal | portal.report_cards.read | yes | The student's report cards: made by the system once all grades for a term are released (13.6.2, D59) |
 | GET | `/portal/report-cards/:id` | portal | portal.report_cards.read | yes | One report card for printing at home; every opening is logged (PRT-09) |
-| GET | `/portal/receipts/:id/pdf` | portal | portal.fees.read | planned | Download a receipt, logged (PRT-09) |
+| GET | `/portal/receipts/:id/pdf` | portal | portal.fees.read | yes | A 5-minute download link for a receipt of the parent's own child; logged (PRT-09, D67) |
+| GET | `/portal/report-cards/:id/pdf` | portal | portal.report_cards.read | yes | A 5-minute download link for the child's report card PDF; logged (PRT-09, D59, D67) |
 | GET | `/portal/students/:id/messages` | portal | portal.messages.read | planned | School messages, last 90 days (13.6.2) |
 | GET | `/dashboard` | core | dashboard.read | yes | Which overview cards this user may see (13.2) |
 | GET | `/dashboard/:card` | core | dashboard.read | yes | One overview card; cards load independently (13.2) |
@@ -188,5 +189,8 @@ Generated from the route registry by `pnpm docs:routes`. 127 routes are built; 5
 | GET | `/exports/:id` | core | data.export | planned | Download an export: 24 hours, single use, MFA (EXP-02) |
 | GET | `/audit-logs` | core | audit.read | yes | Activity log with filters (AUD-04) |
 | GET | `/sms-messages` | sms_announcements | announcement.send | yes | Delivery list of recent SMS (COM-02) |
+| GET | `/sms-messages/:id` | sms_announcements | announcement.send | yes | One SMS and every state it went through, with the provider's words (COM-02, D66) |
 | POST | `/announcements/preview` | sms_announcements | announcement.send | planned | Recipients, parts and cost before sending (COM-01) |
 | POST | `/announcements` | sms_announcements | announcement.send | planned | Send an announcement after confirm (COM-01, COM-03) |
+| GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | yes | A 5-minute download link for the receipt PDF (FIN-07, D67) |
+| GET | `/report-cards/:id/pdf` | report_cards | report.read | yes | A 5-minute download link for one report card version's PDF (D59, D67) |

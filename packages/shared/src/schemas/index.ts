@@ -40,6 +40,30 @@ export const rollSubmitSchema = z
     date: isoDate,
     baseVersion: z.number().int().min(0),
     capturedAt: z.string().datetime(),
+    /** ATT-05: needed when an earlier day's roll is changed; kept in the activity log. */
+    changeReason: z.string().trim().min(10).max(300).optional(),
+    records: z
+      .array(
+        z
+          .object({
+            studentId: uuid,
+            status: attendanceStatus,
+            reason: z.string().trim().max(200).nullable(),
+          })
+          .strict()
+          .refine((r) => r.status !== "excused" || (r.reason && r.reason.length > 0), {
+            message: "A reason is needed for excused",
+            path: ["reason"],
+          }),
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict();
+export const rollChangeSchema = z
+  .object({
+    version: z.number().int().min(1),
+    reason: z.string().trim().min(10).max(300),
     records: z
       .array(
         z
