@@ -368,6 +368,72 @@ export const academicYearCreateSchema = z
   .strict();
 export type AcademicYearCreate = z.infer<typeof academicYearCreateSchema>;
 
+/** SCH-07: Create a semester within a school year. */
+export const semesterCreateSchema = z
+  .object({
+    yearId: uuid,
+    name: z.string().trim().min(2).max(40),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    examStartsOn: isoDate.optional(),
+    examEndsOn: isoDate.optional(),
+  })
+  .strict()
+  .refine((s) => s.endsOn > s.startsOn, {
+    message: "The semester must end after it starts",
+    path: ["endsOn"],
+  })
+  .refine((s) => !!s.examStartsOn === !!s.examEndsOn, {
+    message: "Give both exam dates or neither",
+    path: ["examStartsOn"],
+  })
+  .refine(
+    (s) =>
+      !s.examStartsOn ||
+      !s.examEndsOn ||
+      (s.examStartsOn >= s.startsOn && s.examEndsOn <= s.endsOn && s.examStartsOn <= s.examEndsOn),
+    {
+      message: "Exam weeks must be inside the semester",
+      path: ["examStartsOn"],
+    },
+  );
+export type SemesterCreate = z.infer<typeof semesterCreateSchema>;
+
+/** SCH-07: Create a marking period within a semester. */
+export const markingPeriodCreateSchema = z
+  .object({
+    semesterId: uuid,
+    name: z.string().trim().min(2).max(40),
+    startsOn: isoDate,
+    endsOn: isoDate,
+  })
+  .strict()
+  .refine((p) => p.endsOn > p.startsOn, {
+    message: "The period must end after it starts",
+    path: ["endsOn"],
+  });
+export type MarkingPeriodCreate = z.infer<typeof markingPeriodCreateSchema>;
+
+/** SCH-07: Add a day off to a school year. */
+export const dayOffCreateSchema = z
+  .object({
+    yearId: uuid,
+    date: isoDate,
+    label: z.string().trim().min(2).max(60),
+  })
+  .strict();
+export type DayOffCreate = z.infer<typeof dayOffCreateSchema>;
+
+/** SCH-05: Create a new grading scheme version for a level. */
+export const gradingSchemeCreateSchema = z
+  .object({
+    levelId: uuid,
+    kind: z.enum(["number", "rating"]),
+    definition: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type GradingSchemeCreate = z.infer<typeof gradingSchemeCreateSchema>;
+
 /** STU-14: move students into the new school year; optional section per class. */
 export const yearStartSchema = z
   .object({ toYearId: uuid, sections: z.record(uuid, uuid).default({}) })
@@ -385,6 +451,20 @@ export type SchoolRoleInput = z.infer<typeof schoolRoleSchema>;
 
 export const assignRolesSchema = z.object({ roleIds: z.array(uuid).min(1).max(12) }).strict();
 
+/** D47: a school-facing display name for a built-in or school role. */
+export const roleLabelSchema = z.object({ label: z.string().trim().min(2).max(60) }).strict();
+
+/** 5.5: lend approval powers to a colleague for a bounded period (at most 90 days). */
+export const delegationCreateSchema = z
+  .object({
+    toMembershipId: uuid,
+    permissions: z.array(z.enum(PERMISSIONS)).min(1).max(PERMISSIONS.length),
+    startsOn: isoDate.optional(),
+    endsOn: isoDate,
+  })
+  .strict();
+export type DelegationCreate = z.infer<typeof delegationCreateSchema>;
+
 /** A phone number as typed ("0770 123 456"), stored as "+231770123456". */
 export const localPhone = z
   .string()
@@ -392,7 +472,11 @@ export const localPhone = z
   .transform((v, ctx) => {
     const p = normalisePhone(v);
     if (!p) {
-      ctx.addIssue({ code: "custom", message: "Type a phone number like 0770 123 456" });
+      ctx.issues.push({
+        code: z.ZodIssueCode.custom,
+        message: "Type a phone number like 0770 123 456",
+        input: v,
+      });
       return z.NEVER;
     }
     return p;

@@ -81,10 +81,7 @@
       "effect@<3.22.1": "3.22.6"
     },
     "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-mrhx-c7xc-m3w5",
-        "GHSA-x8j4-g9rr-8j87"
-      ]
+      "ignoreGhsas": []
     }
   }
 }

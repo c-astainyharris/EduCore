@@ -7,6 +7,7 @@ import {
   PERMISSION_META,
   PERMISSIONS,
   assignRolesSchema,
+  roleLabelSchema,
   schoolRoleSchema,
   uuidv7,
   type GrantSource,
@@ -16,7 +17,8 @@ import {
 import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { idParam } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { delegationRoutes } from "./delegations.js";
 
 const MAX_SCHOOL_ROLES = 30;
 
@@ -70,6 +72,7 @@ export const rolesRoutes: RouteDef[] = [
             code: r.code,
             kind: r.kind,
             name: labels.find((l) => l.role_id === r.id)?.label ?? r.name,
+            label: labels.find((l) => l.role_id === r.id)?.label ?? null,
             description: r.description,
             permissions: perms
               .filter((p) => p.role_id === r.id)
@@ -230,18 +233,106 @@ export const rolesRoutes: RouteDef[] = [
       return { body: { ok: true } };
     },
   }),
-  planned("patch", "/roles/:id", "custom_roles", "role.manage", "Change a school role (STF-04)"),
-  planned("post", "/roles/:id/archive", "custom_roles", "role.manage", "Archive a school role (5.1)"),
-  planned("put", "/roles/:id/label", "core", "school.settings.manage", "Change a role's display label (D47)"),
-  planned("get", "/delegations", "core", "user.manage", "List delegations (5.5)"),
-  planned(
-    "post",
-    "/delegations",
-    "core",
-    { anyOf: ["grades.release", "correction.approve"] },
-    "Give approval power for up to 90 days (5.5)",
-  ),
-  planned("post", "/delegations/:id/revoke", "core", "user.manage", "End a delegation now"),
+  route({
+    method: "patch",
+    path: "/roles/:id",
+    feature: "custom_roles",
+    permission: "role.manage",
+    body: schoolRoleSchema,
+    summary: "Change a school role (STF-04)",
+    handler: async (ctx, { params, body }) => {
+      const id = idParam(params);
+      const role = await ctx.tx.roles.findFirst({
+        where: { id, kind: "school", school_id: ctx.school!.id, archived_at: null },
+      });
+      if (!role) throw new AppError("NOT_FOUND");
+      const wanted = [...new Set(body.permissions)] as Permission[];
+      const grant = checkGrant(ctx.perms, wanted);
+      if (!grant.ok)
+        throw new AppError("ROLE_ESCALATION", {
+          details: { permission: grant.permission, reason: grant.reason },
+        });
+      const before = await ctx.tx.rolePermissions.findMany({ where: { role_id: id } });
+      await ctx.tx.rolePermissions.deleteMany({ where: { role_id: id } });
+      await ctx.tx.rolePermissions.createMany({
+        data: wanted.map((p) => ({
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          role_id: id,
+          permission: p,
+          scope: "all",
+        })),
+      });
+      await ctx.tx.roles.update({
+        where: { id },
+        data: { name: body.name, description: body.description ?? null },
+      });
+      await audit(ctx, {
+        action: "role.update",
+        targetType: "role",
+        targetId: id,
+        diff: {
+          before: {
+            name: role.name,
+            permissions: before.map((p) => p.permission),
+          },
+          after: { name: body.name, permissions: wanted },
+        },
+      });
+      return { body: { ok: true } };
+    },
+  }),
+  route({
+    method: "post",
+    path: "/roles/:id/archive",
+    feature: "custom_roles",
+    permission: "role.manage",
+    summary: "Archive a school role no one holds (5.1)",
+    handler: async (ctx, { params }) => {
+      const id = idParam(params);
+      const role = await ctx.tx.roles.findFirst({
+        where: { id, kind: "school", school_id: ctx.school!.id, archived_at: null },
+      });
+      if (!role) throw new AppError("NOT_FOUND");
+      const inUse = await ctx.tx.membershipRoles.count({ where: { role_id: id } });
+      if (inUse > 0) throw new AppError("ROLE_IN_USE");
+      await ctx.tx.roles.update({ where: { id }, data: { archived_at: ctx.services.now() } });
+      await audit(ctx, { action: "role.archive", targetType: "role", targetId: id });
+      return { body: { ok: true } };
+    },
+  }),
+  route({
+    method: "put",
+    path: "/roles/:id/label",
+    feature: "core",
+    permission: "school.settings.manage",
+    body: roleLabelSchema,
+    summary: "Change a role's display label (D47)",
+    handler: async (ctx, { params, body }) => {
+      const id = idParam(params);
+      const role = await ctx.tx.roles.findFirst({ where: { id, archived_at: null } });
+      if (!role || (role.kind !== "builtin" && role.kind !== "school")) throw new AppError("NOT_FOUND");
+      await ctx.tx.schoolRoleLabels.upsert({
+        where: { school_id_role_id: { school_id: ctx.school!.id, role_id: id } },
+        create: {
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          role_id: id,
+          label: body.label,
+          created_by: ctx.user!.id,
+        },
+        update: { label: body.label },
+      });
+      await audit(ctx, {
+        action: "role.label",
+        targetType: "role",
+        targetId: id,
+        diff: { label: body.label },
+      });
+      return { body: { ok: true } };
+    },
+  }),
+  ...delegationRoutes,
 ];
 
 export function holds(ctx: RequestCtx, p: Permission) {

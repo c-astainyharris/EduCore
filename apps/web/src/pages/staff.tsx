@@ -2,8 +2,8 @@
 // change roles, turn access off and on, and make school roles.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, Power, UserPlus } from "lucide-react";
-import { displayPhone, type Permission } from "@educore/shared";
+import { Archive, KeyRound, Pencil, Plus, Power, Tag, UserPlus } from "lucide-react";
+import { DELEGABLE, displayPhone, PERMISSION_META, type Permission } from "@educore/shared";
 import { t, isWordKey } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
@@ -14,7 +14,7 @@ import { Alert, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/table";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/form";
+import { Field, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { roleWord } from "@/layouts/UserMenu";
 
@@ -26,8 +26,19 @@ interface Role {
   code: string | null;
   kind: string;
   name: string;
+  label: string | null;
   description: string | null;
   permissions: { code: string; scope: string }[];
+}
+interface Delegation {
+  id: string;
+  from: { membershipId: string; name: string };
+  to: { membershipId: string; name: string };
+  permissions: string[];
+  startsOn: string;
+  endsOn: string;
+  revokedAt: string | null;
+  status: "live" | "scheduled" | "ended" | "revoked";
 }
 interface Staff {
   membershipId: string;
@@ -46,13 +57,18 @@ interface IssuedCode {
   purpose: "setup" | "reset" | "none";
 }
 
-const roleName = (r: { code: string | null; name: string }) => (r.code ? roleWord(r.code) : r.name);
+const roleName = (r: { code: string | null; name: string; label?: string | null }) =>
+  r.label ?? (r.code ? roleWord(r.code) : r.name);
+const permWord = (code: string) => {
+  const meta = PERMISSION_META[code as Permission];
+  return meta ? word(meta.word) : code;
+};
 /** Roles that can be given from the staff list: never Parent or Student, and Owner only by an owner. */
 const staffRoles = (roles: Role[], isOwner: boolean) =>
   roles.filter((r) => r.code !== "parent" && r.code !== "student" && (isOwner || r.code !== "owner"));
 
 export function StaffPage() {
-  const { feature, me } = useSession();
+  const { can, feature, me } = useSession();
   const isOwner = !!me?.roles.includes("owner");
   const staff = useQuery({ queryKey: ["staff"], queryFn: () => api.get<{ data: Staff[] }>("/staff") });
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<{ data: Role[] }>("/roles") });
@@ -60,6 +76,26 @@ export function StaffPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<Staff | null>(null);
   const [issued, setIssued] = useState<IssuedCode | null>(null);
+  const [editRole, setEditRole] = useState<Role | null>(null);
+  const [archiveRole, setArchiveRole] = useState<Role | null>(null);
+  const [labelRole, setLabelRole] = useState<Role | null>(null);
+  const [delegateOpen, setDelegateOpen] = useState(false);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const archive = useMutation({
+    mutationFn: (id: string) => api.post(`/roles/${id}/archive`),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      setArchiveRole(null);
+      await qc.invalidateQueries({ queryKey: ["roles"] });
+    },
+    onError: (e) => {
+      setArchiveRole(null);
+      toast("danger", errorText(e));
+    },
+  });
+  const canEditRoles = can("role.manage") && feature("custom_roles");
+  const canLabel = can("school.settings.manage");
   return (
     <>
       <PageHeader
@@ -134,20 +170,70 @@ export function StaffPage() {
                       {t("roles.canDo", { count: r.permissions.length })}
                     </div>
                   </div>
-                  <Badge variant={r.kind === "school" ? "info" : "neutral"}>
-                    {r.kind === "system"
-                      ? t("roles.fixed")
-                      : r.kind === "builtin"
-                        ? t("roles.builtIn")
-                        : t("roles.schoolMade")}
-                  </Badge>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Badge variant={r.kind === "school" ? "info" : "neutral"}>
+                      {r.kind === "system"
+                        ? t("roles.fixed")
+                        : r.kind === "builtin"
+                          ? t("roles.builtIn")
+                          : t("roles.schoolMade")}
+                    </Badge>
+                    {r.kind === "school" && canEditRoles ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Pencil className="h-4 w-4" aria-hidden />}
+                          onClick={() => setEditRole(r)}
+                        >
+                          {t("roles.edit")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Archive className="h-4 w-4" aria-hidden />}
+                          onClick={() => setArchiveRole(r)}
+                        >
+                          {t("roles.archive")}
+                        </Button>
+                      </>
+                    ) : null}
+                    {r.kind !== "system" && canLabel ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Tag className="h-4 w-4" aria-hidden />}
+                        onClick={() => setLabelRole(r)}
+                      >
+                        {t("roles.label")}
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </Card>
+        {can("user.manage") ? <DelegationsCard onAdd={() => setDelegateOpen(true)} /> : null}
       </div>
       <NewRoleDialog open={roleOpen} onOpenChange={setRoleOpen} />
+      {editRole ? <EditRoleDialog role={editRole} onClose={() => setEditRole(null)} /> : null}
+      {labelRole ? <LabelDialog role={labelRole} onClose={() => setLabelRole(null)} /> : null}
+      <ConfirmDialog
+        open={archiveRole !== null}
+        onOpenChange={(o) => !o && setArchiveRole(null)}
+        message={t("roles.archiveConfirm", { name: archiveRole ? roleName(archiveRole) : "" })}
+        confirmLabel={t("roles.archive")}
+        tone="danger"
+        loading={archive.isPending}
+        onConfirm={() => archiveRole && archive.mutate(archiveRole.id)}
+      />
+      {delegateOpen && staff.data ? (
+        <DelegateDialog
+          people={(staff.data.data ?? []).filter((s) => s.status === "active" && !s.isYou)}
+          onClose={() => setDelegateOpen(false)}
+        />
+      ) : null}
       {addOpen && roles.data ? (
         <AddStaffDialog
           roles={staffRoles(roles.data.data, isOwner)}
@@ -572,6 +658,307 @@ function NewRoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             </ul>
           )}
         </fieldset>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The closed permission list as tick-boxes; `only` narrows it (delegations show approval powers only). */
+function PermPicker({
+  chosen,
+  setChosen,
+  only,
+}: {
+  chosen: Permission[];
+  setChosen: (f: (x: Permission[]) => Permission[]) => void;
+  only?: (code: Permission) => boolean;
+}) {
+  const perms = useQuery({
+    queryKey: ["permissions"],
+    queryFn: () => api.get<{ data: { code: Permission; word: string; feature: string }[] }>("/permissions"),
+  });
+  return (
+    <fieldset>
+      <legend className="label">{t("roles.whatCanTheyDo")}</legend>
+      {perms.isLoading ? (
+        <Skeleton className="h-40" />
+      ) : (
+        <ul className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-surface-line p-2">
+          {(perms.data?.data ?? [])
+            .filter((p) => !only || only(p.code))
+            .map((p) => (
+              <li key={p.code}>
+                <label className="flex items-start gap-3 rounded-md px-2 py-1.5 hover:bg-surface-muted">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5"
+                    checked={chosen.includes(p.code)}
+                    onChange={(e) =>
+                      setChosen((x) => (e.target.checked ? [...x, p.code] : x.filter((y) => y !== p.code)))
+                    }
+                  />
+                  <span>{word(p.word)}</span>
+                </label>
+              </li>
+            ))}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
+function EditRoleDialog({ role, onClose }: { role: Role; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(role.name);
+  const [description, setDescription] = useState(role.description ?? "");
+  const [chosen, setChosen] = useState<Permission[]>(
+    role.permissions.map((p) => p.code).filter((c): c is Permission => c in PERMISSION_META),
+  );
+  const m = useMutation({
+    mutationFn: () =>
+      api.patch("/roles/" + role.id, {
+        name,
+        ...(description.trim() ? { description: description.trim() } : {}),
+        permissions: chosen,
+      }),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      await qc.invalidateQueries({ queryKey: ["roles"] });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("roles.edit")}
+      description={t("roles.editHelp")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            loading={m.isPending}
+            disabled={name.trim().length < 2 || !chosen.length}
+            onClick={() => m.mutate()}
+          >
+            {t("action.save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {m.error ? (
+          <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
+        ) : null}
+        <Field label={t("roles.name")} required hint={t("roles.nameHint")}>
+          {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <Field label={t("roles.description")}>
+          {(p) => <Input {...p} value={description} onChange={(e) => setDescription(e.target.value)} />}
+        </Field>
+        <PermPicker chosen={chosen} setChosen={setChosen} />
+      </div>
+    </Dialog>
+  );
+}
+
+function LabelDialog({ role, onClose }: { role: Role; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [label, setLabel] = useState(role.label ?? "");
+  const m = useMutation({
+    mutationFn: () => api.put(`/roles/${role.id}/label`, { label }),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      await qc.invalidateQueries({ queryKey: ["roles"] });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("roles.label")}
+      description={`${roleName({ code: role.code, name: role.name })} — ${t("roles.labelHelp")}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button loading={m.isPending} disabled={label.trim().length < 2} onClick={() => m.mutate()}>
+            {t("action.save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {m.error ? (
+          <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
+        ) : null}
+        <Field label={t("roles.name")} required>
+          {(p) => <Input {...p} value={label} onChange={(e) => setLabel(e.target.value)} />}
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+function DelegationsCard({ onAdd }: { onAdd: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const list = useQuery({
+    queryKey: ["delegations"],
+    queryFn: () => api.get<{ data: Delegation[] }>("/delegations"),
+  });
+  const [revoking, setRevoking] = useState<Delegation | null>(null);
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.post(`/delegations/${id}/revoke`),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      setRevoking(null);
+      await qc.invalidateQueries({ queryKey: ["delegations"] });
+    },
+    onError: (e) => {
+      setRevoking(null);
+      toast("danger", errorText(e));
+    },
+  });
+  const statusWord = (d: Delegation) =>
+    d.status === "scheduled"
+      ? t("delegations.status.scheduled", { date: d.startsOn })
+      : t(`delegations.status.${d.status}` as const);
+  const statusVariant = (d: Delegation) =>
+    d.status === "live" ? "success" : d.status === "scheduled" ? "info" : "neutral";
+  return (
+    <Card>
+      <CardHeader
+        title={t("delegations.title")}
+        description={t("delegations.listHelp")}
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<UserPlus className="h-4 w-4" aria-hidden />}
+            onClick={onAdd}
+          >
+            {t("delegations.add")}
+          </Button>
+        }
+      />
+      {list.isLoading ? (
+        <Skeleton className="m-4 h-24" />
+      ) : list.error ? (
+        <ErrorState error={list.error} />
+      ) : !list.data!.data.length ? (
+        <p className="px-5 py-4 text-sm text-ink-soft">{t("delegations.empty")}</p>
+      ) : (
+        <ul className="divide-y divide-surface-line">
+          {list.data!.data.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <div>
+                <div className="font-semibold">
+                  {d.to.name} <span className="font-normal text-ink-soft">← {d.from.name}</span>
+                </div>
+                <div className="text-sm text-ink-soft">
+                  {d.permissions.map(permWord).join(", ")} · {d.endsOn}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge variant={statusVariant(d)}>{statusWord(d)}</Badge>
+                {d.status === "live" || d.status === "scheduled" ? (
+                  <Button size="sm" variant="ghost" onClick={() => setRevoking(d)}>
+                    {t("delegations.revoke")}
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        message={t("delegations.revokeConfirm", { name: revoking?.to.name ?? "" })}
+        confirmLabel={t("delegations.revoke")}
+        tone="danger"
+        loading={revoke.isPending}
+        onConfirm={() => revoking && revoke.mutate(revoking.id)}
+      />
+    </Card>
+  );
+}
+
+const DELEGATE_DAYS = [7, 30, 60, 90] as const;
+
+function DelegateDialog({ people, onClose }: { people: Staff[]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [membershipId, setMembershipId] = useState(people[0]?.membershipId ?? "");
+  const [chosen, setChosen] = useState<Permission[]>([]);
+  const [days, setDays] = useState<string>("30");
+  const m = useMutation({
+    mutationFn: () => {
+      const ends = new Date(Date.now() + Number(days) * 86_400_000);
+      return api.post("/delegations", {
+        toMembershipId: membershipId,
+        permissions: chosen,
+        endsOn: ends.toISOString().slice(0, 10),
+      });
+    },
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      await qc.invalidateQueries({ queryKey: ["delegations"] });
+      onClose();
+    },
+  });
+  const fields = isApiError(m.error) ? (m.error.fields ?? {}) : {};
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("delegations.add")}
+      description={t("delegations.addHelp")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button loading={m.isPending} disabled={!membershipId || !chosen.length} onClick={() => m.mutate()}>
+            {t("delegations.add")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {m.error && !Object.keys(fields).length ? <Alert tone="danger">{errorText(m.error)}</Alert> : null}
+        <Field label={t("delegations.to")} required error={fields.toMembershipId}>
+          {(p) => (
+            <Select {...p} value={membershipId} onChange={(e) => setMembershipId(e.target.value)}>
+              {people.map((s) => (
+                <option key={s.membershipId} value={s.membershipId}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <PermPicker chosen={chosen} setChosen={setChosen} only={(c) => DELEGABLE.includes(c)} />
+        {fields.permissions ? <Alert tone="danger">{fields.permissions}</Alert> : null}
+        {fields.endsOn ? <Alert tone="danger">{fields.endsOn}</Alert> : null}
+        <Field label={t("delegations.howLong")} required>
+          {(p) => (
+            <Select {...p} value={days} onChange={(e) => setDays(e.target.value)}>
+              {DELEGATE_DAYS.map((d) => (
+                <option key={d} value={d}>
+                  {t("delegations.days", { count: d })}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
       </div>
     </Dialog>
   );

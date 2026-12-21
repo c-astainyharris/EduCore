@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "3.25.76"
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@educore/config": "workspace:*",

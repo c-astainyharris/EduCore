@@ -13,6 +13,7 @@ Status as of this scaffold (December 2026). "Built" means code plus automated te
 | Feature switches and plans (with read-only grace) | Built | School plan page; EduCore team switches | API + unit |
 | Students: search, profile (scoped), new student + approval with number | Built | Built | API |
 | School years, levels (add), subjects (list) | Read + add level | Built | — |
+| Calendar set-up: semesters, marking periods, days off on a planned year, period lock, grading rules versions, setup checklist | Built | Built (years page, levels page) | API |
 | Attendance: sections, roster, idempotent roll, version conflicts, absence SMS rules | Built | Built, offline outbox and conflict screen | API + web unit + e2e |
 | Gradesheets: create, tests, scores, send, send back, release, frozen after release | Built | Built | API + e2e |
 | Payments: record (idempotent), oldest-bill allocation per currency, receipt number, statement, cancellation request + approval, day close | Built | Fees page, approvals | API |
@@ -28,7 +29,7 @@ Status as of this scaffold (December 2026). "Built" means code plus automated te
 **Step 1 — finish what schools need in the first term (release 1 must-haves)**
 All built. See the list below.
 
-Done in December 2026: fee structures and bills, with bulk bills for a class (FIN-01..03, D55); payment checking for mobile money and bank payments (FIN-05); receipt printing from a student's payments (FIN-07). Student changes: details, parents, moving class, leaving and coming back (STU-07..12, D56, D57). Results page: period, semester and year results, rank and class position, release a whole class, printed grade list and Excel (RES-05, RES-07 broadsheet, RES-08, D58). Report cards made by the system when every subject is released, printed by school-wide staff, students and parents; teachers never make them (RES-07, PRT-09, D59). Conduct, progress and remarks: class teachers fill their own class per period, the principal adds semester remarks, cards already made update themselves, and a school switch turns the conduct rows off (D53, RES-09, D60). School setup: classes, sections, subjects, class subjects and teacher assignments made by each school (SCH-03, SCH-04, SCH-06, D61). Promotion rules per level and summer school (STU-13, D62). Attendance reports: one day, month register, one student; print, Excel and CSV (13.3, ATT-09, D63). New school year and year start (SCH-02, STU-14, D64). Changing an earlier roll with a reason (ATT-05). Spreadsheet import of students and parents (STU-15..17, D65). SMS providers Orange Liberia and Twilio with fallback, retries and delivery reports (COM-02, D66). File storage with signed links, and kept receipt and report card PDFs (D67). Production set-up: Caddy with the security headers, images, encrypted backups with a restore test, ops check and runbooks (D68). Change own password, stronger password rules, security-code key rotation, scrubbed error reporting (D70). Platform tools: suspend and reactivate, first owner, plans, read-only support access approved by the owner (D71).
+Done in December 2026: fee structures and bills, with bulk bills for a class (FIN-01..03, D55); payment checking for mobile money and bank payments (FIN-05); receipt printing from a student's payments (FIN-07). Student changes: details, parents, moving class, leaving and coming back (STU-07..12, D56, D57). Results page: period, semester and year results, rank and class position, release a whole class, printed grade list and Excel (RES-05, RES-07 broadsheet, RES-08, D58). Report cards made by the system when every subject is released, printed by school-wide staff, students and parents; teachers never make them (RES-07, PRT-09, D59). Conduct, progress and remarks: class teachers fill their own class per period, the principal adds semester remarks, cards already made update themselves, and a school switch turns the conduct rows off (D53, RES-09, D60). School setup: classes, sections, subjects, class subjects and teacher assignments made by each school (SCH-03, SCH-04, SCH-06, D61). Promotion rules per level and summer school (STU-13, D62). Attendance reports: one day, month register, one student; print, Excel and CSV (13.3, ATT-09, D63). New school year and year start (SCH-02, STU-14, D64). Changing an earlier roll with a reason (ATT-05). Spreadsheet import of students and parents (STU-15..17, D65). SMS providers Orange Liberia and Twilio with fallback, retries and delivery reports (COM-02, D66). File storage with signed links, and kept receipt and report card PDFs (D67). Production set-up: Caddy with the security headers, images, encrypted backups with a restore test, ops check and runbooks (D68). Change own password, stronger password rules, security-code key rotation, scrubbed error reporting (D70). Platform tools: suspend and reactivate, first owner, plans, read-only support access approved by the owner (D71). School calendar set-up: semesters, marking periods and days off on a planned year, period lock, grading rules versions per level and the setup checklist (SCH-05, SCH-07, SCH-09). Roles and delegations: edit and archive school roles, relabel roles for the school, and lend approval powers for up to 90 days (STF-04, D47, 5.5).
 
 **Step 2 — make it safe to run for real**
 1. Test SMS on the live networks: send to Orange and Lonestar MTN phones through Orange and Twilio, and record the results in D66 (needs accounts and credit).
@@ -40,13 +41,11 @@ Done in December 2026: fee structures and bills, with bulk bills for a class (FI
 
 **Step 3 — remaining phases for release 1** (each with tests, screens and docs)
 3. Upgrade zod to 4 and React Router to 7 (D69), by 31 Jan 2027.
-4. School calendar set-up: semesters, marking periods, days off, period lock (SCH-07), grading rules versions (SCH-05/06), set-up checklist (SCH-09).
-5. Roles and delegations (STF-04, D47, 5.5).
-6. Admissions (STU-02), likely duplicates (STU-03), student documents (STU-05).
-7. Results extras: Nursery and Kindergarten ratings (RES-10), corrections after release (RES-06), grades from the old school (RES-11), transcripts (RES-07).
-8. Finance approvals and reports: fee reductions (FIN-11), bill cancellations (FIN-12), arrears (FIN-15), collections, day-close history.
-9. Announcements with preview and cost (COM-01/03); portal messages (13.6.2).
-10. Full data export (EXP-01/02).
+4. Admissions (STU-02), likely duplicates (STU-03), student documents (STU-05).
+5. Results extras: Nursery and Kindergarten ratings (RES-10), corrections after release (RES-06), grades from the old school (RES-11), transcripts (RES-07).
+6. Finance approvals and reports: fee reductions (FIN-11), bill cancellations (FIN-12), arrears (FIN-15), collections, day-close history.
+7. Announcements with preview and cost (COM-01/03); portal messages (13.6.2).
+8. Full data export (EXP-01/02).
 Then go-live hardening (M6): load test, security review, accessibility check, training material, onboarding checklist.
 
 ## 3. Definition of done for each feature

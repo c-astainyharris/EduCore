@@ -1,6 +1,6 @@
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 160 routes are built; 44 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 173 routes are built; 31 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -44,12 +44,12 @@ Generated from the route registry by `pnpm docs:routes`. 160 routes are built; 4
 | POST | `/roles` | custom_roles | role.manage | yes | Make a school role from the permission checklist (STF-04, SOD-06) |
 | GET | `/staff` | core | user.manage | yes | Staff with their roles (STF-05) |
 | POST | `/staff/:id/roles` | core | user.manage | yes | Set a staff member's roles; any combination is allowed (STF-03, SOD-04..06) |
-| PATCH | `/roles/:id` | custom_roles | role.manage | planned | Change a school role (STF-04) |
-| POST | `/roles/:id/archive` | custom_roles | role.manage | planned | Archive a school role (5.1) |
-| PUT | `/roles/:id/label` | core | school.settings.manage | planned | Change a role's display label (D47) |
-| GET | `/delegations` | core | user.manage | planned | List delegations (5.5) |
-| POST | `/delegations` | core | any of: grades.release, correction.approve | planned | Give approval power for up to 90 days (5.5) |
-| POST | `/delegations/:id/revoke` | core | user.manage | planned | End a delegation now |
+| PATCH | `/roles/:id` | custom_roles | role.manage | yes | Change a school role (STF-04) |
+| POST | `/roles/:id/archive` | custom_roles | role.manage | yes | Archive a school role no one holds (5.1) |
+| PUT | `/roles/:id/label` | core | school.settings.manage | yes | Change a role's display label (D47) |
+| GET | `/delegations` | core | user.manage | yes | List delegations (5.5) |
+| POST | `/delegations` | core | any of: attendance.amend.old, grades.release, correction.approve, promotion.decide, reversal.approve, discount.approve, invoice.void.approve | yes | Give approval power for up to 90 days (5.5) |
+| POST | `/delegations/:id/revoke` | core | user.manage | yes | End a delegation now |
 | POST | `/staff` | core | user.manage | yes | Add a staff member by phone with their roles; gives a one-time set-up code (STF-01, STF-02) |
 | PATCH | `/staff/:id` | core | user.manage | yes | Change a staff member's name as shown in this school |
 | POST | `/staff/:id/disable` | core | user.manage | yes | Turn off a staff member's access to this school and sign them out (STF-07) |
@@ -69,17 +69,17 @@ Generated from the route registry by `pnpm docs:routes`. 160 routes are built; 4
 | GET | `/sections/:id/teachers` | core | any of: academic.setup, user.manage | yes | Who teaches each subject of a section this year, its class teacher, and who can be chosen (SCH-06) |
 | PUT | `/sections/:id/teachers` | core | academic.setup | yes | Set the class teacher and the teacher of each subject of a section this year; only subjects the class takes (SCH-06, D61) |
 | POST | `/academic-years` | core | academic.setup | yes | Add a school year with semesters, periods, exam weeks and days off; it starts as planned (SCH-02) |
+| POST | `/semesters` | core | academic.setup | yes | Create a semester in a planned school year |
+| POST | `/marking-periods` | core | academic.setup | yes | Create a marking period in a semester |
+| POST | `/days-off` | core | academic.setup | yes | Add a day off to a school year |
+| POST | `/marking-periods/:id/lock` | grades | grading.setup | yes | Lock a marking period (SCH-07) |
+| GET | `/grading-schemes` | grades | grading.setup | yes | Grading rules versions by level (SCH-05) |
+| POST | `/grading-schemes` | grades | grading.setup | yes | New grading rules version for a level (SCH-05, SCH-06) |
+| GET | `/setup-checklist` | core | school.settings.manage | yes | What is still missing for school setup (SCH-09) |
 | GET | `/academic-years` | core | any of: academic.setup, dashboard.read | yes | School years with semesters, periods and days off (SCH-02) |
 | GET | `/levels` | core | any of: academic.setup, student.read, dashboard.read | yes | Levels with their classes and sections (SCH-03) |
 | POST | `/levels` | core | academic.setup | yes | Add a level in one of the five stages; grading kind defaults by stage (8.1) |
 | GET | `/subjects` | core | any of: academic.setup, dashboard.read | yes | Subjects and skill areas |
-| POST | `/semesters` | core | academic.setup | planned | Create (semesters) |
-| POST | `/marking-periods` | core | academic.setup | planned | Create (marking-periods) |
-| POST | `/days-off` | core | academic.setup | planned | Create (days-off) |
-| POST | `/marking-periods/:id/lock` | grades | grading.setup | planned | Lock a marking period (SCH-07) |
-| GET | `/grading-schemes` | grades | grading.setup | planned | Grading rules by level (SCH-05) |
-| POST | `/grading-schemes` | grades | grading.setup | planned | New grading rules version (SCH-05, SCH-06) |
-| GET | `/setup-checklist` | core | school.settings.manage | planned | What is still missing (SCH-09) |
 | PATCH | `/students/:id` | core | student.write | yes | Change student details; legal name and birth date need a reason (STU-09) |
 | POST | `/students/:id/guardians` | core | student.write | yes | Add a parent; the same phone reuses the same parent record (STU-07, STU-08) |
 | PATCH | `/guardians/:id` | core | student.write | yes | Change a parent's details for all their children; a new phone needs a reason (STU-08) |

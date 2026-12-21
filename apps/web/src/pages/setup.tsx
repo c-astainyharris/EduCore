@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { AddClassDialog, AddSubjectDialog, SubjectRowActions } from "./setupClasses";
 import { PromotionRulesButton } from "./promotions";
 import { AddYearButton } from "./newYear";
+import { AddDayOffButton, AddPeriodButton, AddSemesterButton, LockPeriodButton } from "./calendarSetup";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Plus } from "lucide-react";
+import { CheckCircle2, Circle, Lock, Plus, Scale } from "lucide-react";
 import { STAGES, type Stage } from "@educore/shared";
 import { t, type WordKey } from "@/words";
 import { api, isApiError } from "@/services/api";
@@ -46,6 +47,9 @@ export interface Year {
     sequence: number;
     startsOn: string;
     endsOn: string;
+    examStartsOn?: string | null;
+    examEndsOn?: string | null;
+    locked?: boolean;
     periods: {
       id: string;
       name: string;
@@ -100,37 +104,75 @@ export function YearsPage() {
         </Card>
       ) : (
         <div className="space-y-5">
-          {q.data!.data.map((y) => (
-            <Card key={y.id}>
-              <CardHeader
-                title={y.name}
-                description={`${day(y.startsOn)} – ${day(y.endsOn)}`}
-                action={<StatusBadge status={y.status} />}
-              />
-              <CardBody className="grid gap-4 md:grid-cols-2">
-                {y.semesters.map((s) => (
-                  <div key={s.id} className="rounded-lg border border-surface-line">
-                    <div className="border-b border-surface-line bg-surface-muted px-4 py-2 font-semibold">
-                      {s.name}
+          {q.data!.data.map((y) => {
+            const planned = y.status === "planned";
+            const edit = planned && can("academic.setup");
+            return (
+              <Card key={y.id}>
+                <CardHeader
+                  title={y.name}
+                  description={`${day(y.startsOn)} – ${day(y.endsOn)}`}
+                  action={
+                    <div className="flex flex-wrap items-center gap-2">
+                      {edit ? <AddSemesterButton year={y} /> : null}
+                      {edit ? <AddDayOffButton year={y} /> : null}
+                      <StatusBadge status={y.status} />
                     </div>
-                    <ul className="divide-y divide-surface-line text-sm">
-                      {s.periods.map((p) => (
-                        <li key={p.id} className="flex items-center justify-between px-4 py-2">
-                          <span>{p.name}</span>
-                          <span className="flex items-center gap-2 text-ink-soft">
-                            {day(p.startsOn)} – {day(p.endsOn)}
-                            {p.locked ? (
-                              <Lock className="h-4 w-4 text-warning" aria-label={t("years.locked")} />
-                            ) : null}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </CardBody>
-            </Card>
-          ))}
+                  }
+                />
+                <CardBody className="grid gap-4 md:grid-cols-2">
+                  {y.semesters.map((s) => (
+                    <div key={s.id} className="rounded-lg border border-surface-line">
+                      <div className="flex items-center justify-between border-b border-surface-line bg-surface-muted px-4 py-2 font-semibold">
+                        <span>
+                          {s.name}
+                          {s.examStartsOn && s.examEndsOn ? (
+                            <span className="block text-xs font-normal text-ink-soft">
+                              {t("years.exams", {
+                                from: day(s.examStartsOn),
+                                to: day(s.examEndsOn),
+                              })}
+                            </span>
+                          ) : null}
+                        </span>
+                        {edit ? <AddPeriodButton semester={s} /> : null}
+                      </div>
+                      <ul className="divide-y divide-surface-line text-sm">
+                        {s.periods.map((p) => (
+                          <li key={p.id} className="flex items-center justify-between px-4 py-2">
+                            <span>{p.name}</span>
+                            <span className="flex items-center gap-2 text-ink-soft">
+                              {day(p.startsOn)} – {day(p.endsOn)}
+                              {p.locked ? (
+                                <Lock className="h-4 w-4 text-warning" aria-label={t("years.locked")} />
+                              ) : can("grading.setup") ? (
+                                <LockPeriodButton period={p} />
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  {y.daysOff && y.daysOff.length > 0 ? (
+                    <div className="rounded-lg border border-surface-line md:col-span-2">
+                      <div className="border-b border-surface-line bg-surface-muted px-4 py-2 font-semibold">
+                        {t("newYear.daysOff")}
+                      </div>
+                      <ul className="divide-y divide-surface-line text-sm">
+                        {y.daysOff.map((o) => (
+                          <li key={o.date} className="flex items-center justify-between px-4 py-2">
+                            <span>{o.label}</span>
+                            <span className="text-ink-soft">{o.date}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </CardBody>
+              </Card>
+            );
+          })}
         </div>
       )}
     </>
@@ -142,6 +184,13 @@ export function LevelsPage() {
   const { can } = useSession();
   const [open, setOpen] = useState(false);
   const [addTo, setAddTo] = useState<Level | null>(null);
+  const schemesQ = useQuery({
+    queryKey: ["grading-schemes"],
+    queryFn: () => api.get<{ data: LevelScheme[] }>("/grading-schemes"),
+    enabled: can("grading.setup"),
+  });
+  const schemesOf = (levelId: string) =>
+    schemesQ.data?.data.find((s) => s.levelId === levelId)?.schemes ?? null;
   return (
     <>
       <PageHeader
@@ -155,6 +204,7 @@ export function LevelsPage() {
           ) : null
         }
       />
+      <SetupChecklist />
       {q.isLoading ? (
         <Skeleton className="h-64" />
       ) : q.error ? (
@@ -207,7 +257,10 @@ export function LevelsPage() {
                     {t("setup.addClass")}
                   </Button>
                 ) : null}
-                <PromotionRulesButton level={l} />
+                <div className="flex flex-wrap gap-2">
+                  <PromotionRulesButton level={l} />
+                  <LevelSchemesButton level={l} schemes={schemesOf(l.id)} />
+                </div>
               </CardBody>
             </Card>
           ))}
@@ -334,5 +387,161 @@ export function SubjectsPage() {
         )}
       </Card>
     </>
+  );
+}
+
+// ------------------------------------------------------------------ grading rules & checklist
+
+interface SchemeVersion {
+  id: string;
+  version: number;
+  kind: string;
+  definition: Record<string, unknown>;
+}
+interface LevelScheme {
+  levelId: string;
+  levelName: string;
+  gradingKind: string;
+  schemes: SchemeVersion[];
+}
+
+const CHECK_KEYS = [
+  "hasLevels",
+  "hasClass",
+  "hasSections",
+  "hasSubjects",
+  "hasCurrentYear",
+  "hasGradingSchemes",
+  "hasClassSubjects",
+  "hasTeachers",
+] as const;
+
+/** SCH-09: what is still missing before the school can run every part of EduCore. */
+function SetupChecklist() {
+  const { can } = useSession();
+  const q = useQuery({
+    queryKey: ["setup-checklist"],
+    queryFn: () =>
+      api.get<{ data: { checks: Record<string, boolean>; complete: boolean } }>("/setup-checklist"),
+    enabled: can("school.settings.manage"),
+  });
+  if (!can("school.settings.manage") || q.isLoading || q.error || !q.data) return null;
+  const { checks, complete } = q.data.data;
+  return (
+    <Card className="mb-5">
+      <CardHeader
+        title={t("checklist.title")}
+        description={t("checklist.help")}
+        action={complete ? <Badge variant="success">{t("checklist.complete")}</Badge> : null}
+      />
+      <CardBody>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {CHECK_KEYS.map((k) => (
+            <li key={k} className="flex items-center gap-2 text-sm">
+              {checks[k] ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
+              ) : (
+                <Circle className="h-4 w-4 shrink-0 text-ink-soft" aria-hidden />
+              )}
+              <span className={checks[k] ? "text-ink-soft" : "font-medium"}>
+                {t(`checklist.${k}` as WordKey)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** SCH-05: a level's grading rules versions; sets up the first version when none exists. */
+function LevelSchemesButton({ level, schemes }: { level: Level; schemes: SchemeVersion[] | null }) {
+  const [open, setOpen] = useState(false);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const setup = useMutation({
+    mutationFn: () =>
+      api.post("/grading-schemes", { levelId: level.id, kind: level.gradingKind, definition: {} }),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      await qc.invalidateQueries({ queryKey: ["grading-schemes"] });
+    },
+  });
+  if (schemes === null) return null;
+  if (schemes.length === 0)
+    return (
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<Scale className="h-4 w-4" aria-hidden />}
+        loading={setup.isPending}
+        onClick={() => setup.mutate()}
+      >
+        {t("grading.setUp")}
+      </Button>
+    );
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<Scale className="h-4 w-4" aria-hidden />}
+        onClick={() => setOpen(true)}
+      >
+        {t("grading.rules")}
+      </Button>
+      {open ? <SchemesDialog level={level} schemes={schemes} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function schemeSummary(s: SchemeVersion): string {
+  const def = s.definition;
+  if (s.kind === "rating") {
+    const scale = Array.isArray(def.scale) ? def.scale : [];
+    const areas = def.skillAreas && typeof def.skillAreas === "object" ? def.skillAreas : {};
+    return [
+      t("grading.ratingWords", { count: scale.length }),
+      t("grading.skillAreas", { count: Object.keys(areas).length }),
+    ].join(" · ");
+  }
+  const parts = [
+    typeof def.passMark === "number" ? t("grading.passMarkShort", { mark: def.passMark }) : null,
+    Array.isArray(def.categories) ? t("grading.categories", { count: def.categories.length }) : null,
+    Array.isArray(def.bands) ? t("grading.gradeBands", { count: def.bands.length }) : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+function SchemesDialog({
+  level,
+  schemes,
+  onClose,
+}: {
+  level: Level;
+  schemes: SchemeVersion[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`${t("grading.rules")} · ${level.name}`}
+      description={t("grading.rulesHelp")}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          {t("action.close")}
+        </Button>
+      }
+    >
+      <ul className="divide-y divide-surface-line">
+        {schemes.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span className="font-semibold">{t("grading.version", { version: s.version })}</span>
+            <span className="text-ink-soft">{schemeSummary(s)}</span>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
   );
 }

@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { STAGE_DEFAULTS, STAGES, uuidv7 } from "@educore/shared";
 import { audit } from "../../audit/audit.js";
-import { planned, route, type RouteDef } from "../../http/registry.js";
+import { route, type RouteDef } from "../../http/registry.js";
+import { calendarRoutes } from "./calendar.js";
 import { setupRoutes } from "./setup.js";
 import { yearRoutes } from "./years.js";
 
@@ -18,6 +19,7 @@ const levelCreate = z
 export const academicsRoutes: RouteDef[] = [
   ...setupRoutes,
   ...yearRoutes,
+  ...calendarRoutes,
   route({
     method: "get",
     path: "/academic-years",
@@ -154,17 +156,4 @@ export const academicsRoutes: RouteDef[] = [
       return { body: { data: rows.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })) } };
     },
   }),
-  ...["/semesters", "/marking-periods", "/days-off"].flatMap((p) => [
-    planned("post", p, "core", "academic.setup", `Create (${p.slice(1)})`),
-  ]),
-  planned("post", "/marking-periods/:id/lock", "grades", "grading.setup", "Lock a marking period (SCH-07)"),
-  planned("get", "/grading-schemes", "grades", "grading.setup", "Grading rules by level (SCH-05)"),
-  planned(
-    "post",
-    "/grading-schemes",
-    "grades",
-    "grading.setup",
-    "New grading rules version (SCH-05, SCH-06)",
-  ),
-  planned("get", "/setup-checklist", "core", "school.settings.manage", "What is still missing (SCH-09)"),
 ];
