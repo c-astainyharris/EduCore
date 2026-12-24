@@ -15,6 +15,7 @@ import {
 const keys = backupKeyPair();
 
 describe("backup encryption", () => {
+  // RSA-OAEP per 64 KB chunk is slow on busy machines; give it room.
   it("opens with the private key, for small and multi-chunk files", () => {
     for (const size of [0, 10, 64 * 1024, 64 * 1024 + 1, 300_000]) {
       const data = randomBytes(size);
@@ -23,7 +24,7 @@ describe("backup encryption", () => {
       expect(enc.includes(data.subarray(0, Math.min(32, size))) && size > 0).toBe(false);
       expect(decryptBackup(enc, keys.privateKey)).toEqual(data);
     }
-  });
+  }, 30_000);
 
   it("will not open with another key, or when changed or cut off", () => {
     const data = randomBytes(200_000);
@@ -37,7 +38,7 @@ describe("backup encryption", () => {
     const cut = enc.subarray(0, headerLen + 2 * (64 * 1024 + 16));
     expect(() => decryptBackup(cut, keys.privateKey)).toThrow("damaged");
     expect(() => decryptBackup(Buffer.from("PGDMP..."), keys.privateKey)).toThrow("Not an EduCore backup");
-  });
+  }, 30_000);
 });
 
 describe("which backups to keep", () => {

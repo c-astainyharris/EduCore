@@ -23,6 +23,7 @@ export const PHONES = {
   finance: "+231770000014",
   teacherMath: "+231770000020",
   teacherScience: "+231770000021",
+  teacherNursery: "+231770000022",
   parent: "+231770000050",
   rmsOwner: "+231770000060",
 } as const;

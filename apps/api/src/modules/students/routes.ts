@@ -10,7 +10,8 @@ import type { Tx } from "@educore/db";
 import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { admissionRoutes } from "./admissions.js";
 import { enrollmentHistory, studentChangeRoutes } from "./changes.js";
 import { yearStartRoutes } from "./yearStart.js";
 import { importRoutes } from "./import.js";
@@ -72,6 +73,7 @@ export const studentsRoutes: RouteDef[] = [
   ...studentChangeRoutes,
   ...yearStartRoutes,
   ...importRoutes,
+  ...admissionRoutes,
   route({
     method: "get",
     path: "/students",
@@ -345,25 +347,6 @@ export const studentsRoutes: RouteDef[] = [
       return { body: { studentId, admissionNumber } };
     },
   }),
-  planned("get", "/admissions", "core", "admission.manage", "List applications by status (STU-02)"),
-  planned("patch", "/admissions/:id", "core", "admission.manage", "Edit a draft application"),
-  planned("post", "/admissions/:id/submit", "core", "admission.manage", "Submit an application (STU-02)"),
-  planned(
-    "post",
-    "/admissions/:id/mark-incomplete",
-    "core",
-    "admission.manage",
-    "Mark incomplete with a reason (STU-02)",
-  ),
-  planned("post", "/admissions/:id/reject", "core", "admission.manage", "Reject with a reason (STU-02)"),
-  planned("get", "/students/:id/duplicates", "core", "student.write", "Likely duplicates (STU-03)"),
-  planned(
-    "post",
-    "/students/:id/documents",
-    "core",
-    "student.write",
-    "Upload a document, PDF or JPEG up to 5 MB (STU-05)",
-  ),
 ];
 
 async function likelyDuplicates(tx: Tx, first: string, last: string, dob: string, phones: string[]) {

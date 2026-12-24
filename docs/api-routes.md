@@ -1,6 +1,10 @@
+
+> educore-liberia@0.1.0 docs:routes C:\Users\Christian A. Harris\Desktop\Programing\Clients_Projects\EduCore
+> tsx --conditions=development scripts/list-routes.ts
+
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 173 routes are built; 31 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 24 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -98,17 +102,19 @@ Generated from the route registry by `pnpm docs:routes`. 173 routes are built; 3
 | GET | `/imports/:id` | core | import.run | yes | An import's preview: rows that are new, already here, or with problems (STU-15) |
 | POST | `/imports/:id/confirm` | core | import.run | yes | Write the next batch of valid new rows; rows with problems are never written (STU-16, D65) |
 | GET | `/imports/:id/errors` | core | import.run | yes | Download the rows with problems, with a Problem column, to fix and upload again (9.5, STU-17) |
+| GET | `/admissions` | core | admission.manage | yes | List applications by status (STU-02) |
+| PATCH | `/admissions/:id` | core | admission.manage | yes | Edit an application that is not yet decided (STU-02) |
+| POST | `/admissions/:id/submit` | core | admission.manage | yes | Submit an application, or resubmit one sent back as incomplete (STU-02) |
+| POST | `/admissions/:id/mark-incomplete` | core | admission.manage | yes | Mark an application incomplete with a reason (STU-02) |
+| POST | `/admissions/:id/reject` | core | admission.manage | yes | Reject an application with a reason (STU-02) |
+| GET | `/students/:id/duplicates` | core | student.write | yes | Likely duplicates of a student: same name and birth date, or same guardian phone (STU-03) |
+| GET | `/students/:id/documents` | core | student.read | yes | Documents kept for a student (STU-05) |
+| POST | `/students/:id/documents` | core | student.write | yes | Upload a document, PDF or JPEG up to 5 MB (STU-05) |
+| GET | `/students/:id/documents/:documentId/download` | core | student.read | yes | A 5-minute download link for a student's document (STU-05, D67) |
 | GET | `/students` | core | student.read | yes | Search students by name, student number or parent phone (STU-06) |
 | GET | `/students/:id` | core | student.read | yes | One student; teachers see own sections only, Finance Officer billing fields only (STU-05) |
 | POST | `/admissions` | core | admission.manage | yes | Start an application for a new student (STU-01) |
 | POST | `/admissions/:id/approve` | core | admission.manage | yes | Approve: creates student, admission number, parents and enrollment in one transaction (STU-03, STU-04) |
-| GET | `/admissions` | core | admission.manage | planned | List applications by status (STU-02) |
-| PATCH | `/admissions/:id` | core | admission.manage | planned | Edit a draft application |
-| POST | `/admissions/:id/submit` | core | admission.manage | planned | Submit an application (STU-02) |
-| POST | `/admissions/:id/mark-incomplete` | core | admission.manage | planned | Mark incomplete with a reason (STU-02) |
-| POST | `/admissions/:id/reject` | core | admission.manage | planned | Reject with a reason (STU-02) |
-| GET | `/students/:id/duplicates` | core | student.write | planned | Likely duplicates (STU-03) |
-| POST | `/students/:id/documents` | core | student.write | planned | Upload a document, PDF or JPEG up to 5 MB (STU-05) |
 | GET | `/attendance/sections` | attendance | attendance.mark | yes | Sections this user can take attendance for, with roster for offline caching (16.3) |
 | GET | `/attendance/roster` | attendance | attendance.mark | yes | Roster and saved statuses for one section and date (ATT-01) |
 | POST | `/attendance/rolls` | attendance | attendance.mark | yes | Submit a roll; Idempotency-Key = device operation ID; baseVersion conflict = 409 (10.2) |

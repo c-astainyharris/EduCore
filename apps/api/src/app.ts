@@ -86,6 +86,8 @@ export function createApp(services: Services) {
   app.use("/api/v1/webhooks/sms", smsWebhooks(services));
   // A spreadsheet upload is sent as base64 JSON: up to 5 MB of file (STU-15) needs a larger body.
   app.post("/api/v1/imports", express.json({ limit: "7mb" }));
+  // A student document is base64 JSON too: up to 5 MB of file (STU-05).
+  app.post("/api/v1/students/:id/documents", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 

@@ -5,13 +5,14 @@
 // the old one.
 import { classPositions, display, examPercent, ordinal, overlaps, toDec, type Dec } from "@educore/calc";
 import { DEFAULT_CONDUCT_SCALE, t, uuidv7, widestScope } from "@educore/shared";
-import type { ReportCardData } from "@educore/pdf";
+import type { RatingReportCardData, ReportCardData } from "@educore/pdf";
 import { AppError } from "../../http/errors.js";
 import { isoDay } from "../../http/params.js";
 import type { RequestCtx } from "../../http/registry.js";
 import { QUEUES } from "../../jobs/queue.js";
 import { nextCounter } from "../students/routes.js";
 import { schemeForSection } from "./results.js";
+import { ratingAreasOf, ratingScaleOf } from "./ratingDef.js";
 
 export type Term = { scope: "period" | "semester" | "year"; scopeId: string };
 
@@ -68,13 +69,17 @@ async function sectionForTerm(ctx: RequestCtx, studentId: string, yearId: string
   );
 }
 
-async function classSubjects(ctx: RequestCtx, classId: string) {
+async function classSubjects(
+  ctx: RequestCtx,
+  classId: string,
+  kinds: ("subject" | "skill_area")[] = ["subject"],
+) {
   const cs = await ctx.tx.classSubjects.findMany({
     where: { class_id: classId },
     orderBy: { sequence: "asc" },
   });
   const subs = await ctx.tx.subjects.findMany({
-    where: { id: { in: cs.map((c) => c.subject_id) }, archived_at: null, kind: "subject" },
+    where: { id: { in: cs.map((c) => c.subject_id) }, archived_at: null, kind: { in: kinds } },
   });
   return cs
     .map((c) => subs.find((s) => s.id === c.subject_id))
@@ -93,6 +98,8 @@ export async function cardStatus(ctx: RequestCtx, studentId: string, term: Term)
   const enr = await sectionForTerm(ctx, studentId, shape.year.id, shape.range.from, shape.range.to);
   if (!enr) return { state: "not_enrolled", missing: [], sectionId: null };
   const section = await ctx.tx.sections.findUniqueOrThrow({ where: { id: enr.section_id } });
+  const { kind } = await schemeForSection(ctx, section.id);
+  if (kind === "rating") return ratingCardStatus(ctx, studentId, term, shape, section.id);
   const subjects = await classSubjects(ctx, section.class_id);
   const have = await ctx.tx.studentResults.findMany({
     where: {
@@ -107,6 +114,43 @@ export async function cardStatus(ctx: RequestCtx, studentId: string, term: Term)
   return {
     state: missing.length || !subjects.length ? "not_complete" : "ready",
     missing,
+    sectionId: section.id,
+  };
+}
+
+/** Rating levels (11.5): the term is complete when every skill area has a released
+ * rating gradesheet for every marking period the term covers. */
+async function ratingCardStatus(
+  ctx: RequestCtx,
+  studentId: string,
+  term: Term,
+  shape: Awaited<ReturnType<typeof yearShape>>,
+  sectionId: string,
+): Promise<CardStatus> {
+  void studentId;
+  void term;
+  const section = await ctx.tx.sections.findUniqueOrThrow({ where: { id: sectionId } });
+  const subjects = await classSubjects(ctx, section.class_id, ["subject", "skill_area"]);
+  const periods = shape.periods.filter((p) =>
+    overlaps(isoDay(p.starts_on), isoDay(p.ends_on), shape.range.from, shape.range.to),
+  );
+  const sheets = await ctx.tx.gradesheets.findMany({
+    where: {
+      section_id: sectionId,
+      type: "rating",
+      subject_id: { in: subjects.map((s) => s.id) },
+      period_id: { in: periods.map((p) => p.id) },
+    },
+    select: { subject_id: true, period_id: true, status: true },
+  });
+  const missing = subjects.filter((s) =>
+    periods.some(
+      (p) => !sheets.some((g) => g.subject_id === s.id && g.period_id === p.id && g.status === "released"),
+    ),
+  );
+  return {
+    state: missing.length || !subjects.length || !periods.length ? "not_complete" : "ready",
+    missing: missing.map((s) => s.name),
     sectionId: section.id,
   };
 }
@@ -150,6 +194,16 @@ async function buildSnapshot(
   const examScores = await ctx.tx.assessmentScores.findMany({
     where: { student_id: studentId, assessment_id: { in: examAssess.map((a) => a.id) } },
   });
+  // Approved old-school exam marks (RES-11) where the student has no own exam score.
+  const transferExams = await ctx.tx.transferGrades.findMany({
+    where: {
+      student_id: studentId,
+      subject_id: { in: subjects.map((s) => s.id) },
+      scope: "exam",
+      scope_id: { in: shape.semesters.map((s) => s.id) },
+      status: "approved",
+    },
+  });
   const examFor = (subjectId: string, semesterId: string): number | null => {
     const sheets = examSheets
       .filter((g) => g.subject_id === subjectId && g.semester_id === semesterId)
@@ -158,7 +212,10 @@ async function buildSnapshot(
       (x) => sheets.includes(x.gradesheet_id) && examScores.some((s) => s.assessment_id === x.id),
     );
     const sc = a && examScores.find((s) => s.assessment_id === a.id);
-    if (!a || !sc) return null;
+    if (!a || !sc) {
+      const tr = transferExams.find((x) => x.subject_id === subjectId && x.scope_id === semesterId);
+      return tr ? display(toDec(tr.value.toString())) : null;
+    }
     const pct = examPercent(
       Number(a.max_score),
       sc.flag ? { flag: sc.flag } : { score: Number(sc.score) },
@@ -364,6 +421,123 @@ async function promotionOnCard(
   }
 }
 
+/** The Nursery/KG card (11.5): skill areas and items with one rating word per period. */
+async function buildRatingSnapshot(
+  ctx: RequestCtx,
+  studentId: string,
+  term: Term,
+  sectionId: string,
+): Promise<RatingReportCardData> {
+  const shape = await yearShape(ctx, term);
+  const section = await ctx.tx.sections.findUniqueOrThrow({ where: { id: sectionId } });
+  const cls = await ctx.tx.classes.findUniqueOrThrow({ where: { id: section.class_id } });
+  const scheme = await ctx.tx.gradingSchemes.findFirst({
+    where: { level_id: cls.level_id },
+    orderBy: { version: "desc" },
+  });
+  const schemeDef = (scheme?.definition ?? {}) as Record<string, unknown>;
+  const subjects = await classSubjects(ctx, cls.id, ["subject", "skill_area"]);
+  const names = Object.fromEntries(subjects.map((s) => [s.code, s.name]));
+  const areas = ratingAreasOf(schemeDef, names);
+  const student = await ctx.tx.students.findUniqueOrThrow({ where: { id: studentId } });
+  const school = await ctx.tx.schools.findUniqueOrThrow({ where: { id: ctx.school!.id } });
+  const sectionCount = await ctx.tx.sections.count({ where: { class_id: cls.id, archived_at: null } });
+
+  const periods = shape.periods.filter((p) =>
+    overlaps(isoDay(p.starts_on), isoDay(p.ends_on), shape.range.from, shape.range.to),
+  );
+  const sheets = await ctx.tx.gradesheets.findMany({
+    where: {
+      section_id: sectionId,
+      type: "rating",
+      status: "released",
+      subject_id: { in: subjects.map((s) => s.id) },
+      period_id: { in: periods.map((p) => p.id) },
+    },
+  });
+  const ratings = sheets.length
+    ? await ctx.tx.gradesheetRatings.findMany({
+        where: { gradesheet_id: { in: sheets.map((g) => g.id) }, student_id: studentId },
+      })
+    : [];
+  const ratingFor = (sheetId: string, itemKey: string) =>
+    ratings.find((r) => r.gradesheet_id === sheetId && r.item_key === itemKey);
+
+  const cardAreas = subjects.map((s) => {
+    const area = areas.find((a) => a.key === s.code);
+    return {
+      name: s.name,
+      items: (area?.items ?? []).map((item) => ({
+        label: item.label,
+        ratings: periods.map((p) => {
+          const sheet = sheets.find((g) => g.subject_id === s.id && g.period_id === p.id);
+          const r = sheet && ratingFor(sheet.id, item.key);
+          return r ? (r.not_assessed ? null : (r.rating_code ?? null)) : null;
+        }),
+      })),
+    };
+  });
+
+  // Days present and absent are counted from attendance for the term, never typed (D53).
+  const att = await ctx.tx.$queryRaw<{ status: string }[]>`
+    SELECT r.status::text FROM attendance_records r JOIN attendance_sessions a ON a.id = r.session_id
+    WHERE r.student_id = ${studentId}::uuid AND a.date BETWEEN ${shape.range.from}::date AND ${shape.range.to}::date`;
+  const daysPresent = att.filter((r) => r.status === "present" || r.status === "late").length;
+  const daysAbsent = att.filter((r) => r.status === "absent" || r.status === "excused").length;
+
+  // Remarks, same rule as the number card (RES-09).
+  const lastPeriod = [...periods].reverse()[0];
+  const remarks = await ctx.tx.comments.findMany({ where: { student_id: studentId } });
+  const teacherComment =
+    (lastPeriod &&
+      remarks.find((c) => c.kind === "teacher" && c.scope === "period" && c.scope_id === lastPeriod.id)
+        ?.text) ||
+    null;
+  const cardSemesterId = lastPeriod?.semester_id;
+  const principalComment =
+    (cardSemesterId &&
+      remarks.find((c) => c.kind === "principal" && c.scope === "semester" && c.scope_id === cardSemesterId)
+        ?.text) ||
+    null;
+
+  const promotion =
+    term.scope === "year"
+      ? await promotionOnCard(ctx, studentId, term, shape.year.id, cls)
+      : { promotion: null };
+
+  return {
+    school: {
+      name: school.name,
+      address: school.address ?? null,
+      contact:
+        [school.email ? `Email: ${school.email}` : "", school.phone ? `Tel: ${school.phone}` : ""]
+          .filter(Boolean)
+          .join(" · ") || null,
+    },
+    reference: "",
+    student: {
+      name: [student.first_name, student.middle_name, student.last_name].filter(Boolean).join(" "),
+      classLabel: sectionCount > 1 ? `${cls.name}${section.name}` : cls.name,
+      yearName: shape.year.name,
+      admissionNumber: student.admission_number,
+    },
+    periodNames: periods.map((p) => p.name),
+    scale: ratingScaleOf(schemeDef),
+    areas: cardAreas,
+    daysPresent,
+    daysAbsent,
+    teacherComment,
+    principalComment,
+    promotion: promotion.promotion
+      ? {
+          promotedTo: promotion.promotion.promotedTo ?? null,
+          retainedIn: promotion.promotion.retainedIn ?? null,
+        }
+      : null,
+    issuedOn: isoDay(ctx.services.now()),
+  };
+}
+
 /** JSON with object keys sorted: the database stores JSON with its own key order. */
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
@@ -386,12 +560,17 @@ export type IssueOutcome = "made" | "new_version" | "unchanged" | "not_complete"
 export async function issueCard(ctx: RequestCtx, studentId: string, term: Term): Promise<IssueOutcome> {
   const status = await cardStatus(ctx, studentId, term);
   if (status.state !== "ready") return status.state;
-  const snapshot = await buildSnapshot(ctx, studentId, term, status.sectionId!);
+  const { kind } = await schemeForSection(ctx, status.sectionId!);
+  const snapshot: ReportCardData | RatingReportCardData =
+    kind === "rating"
+      ? await buildRatingSnapshot(ctx, studentId, term, status.sectionId!)
+      : await buildSnapshot(ctx, studentId, term, status.sectionId!);
   const last = await ctx.tx.reportCards.findFirst({
     where: { student_id: studentId, scope: term.scope, scope_id: term.scopeId },
     orderBy: { version: "desc" },
   });
-  if (last && sameCard(last.snapshot as unknown as ReportCardData, snapshot)) return "unchanged";
+  if (last && sameCard(last.snapshot as unknown as ReportCardData, snapshot as ReportCardData))
+    return "unchanged";
   let reference = last?.reference;
   if (!reference) {
     const shape = await yearShape(ctx, term);
@@ -410,7 +589,7 @@ export async function issueCard(ctx: RequestCtx, studentId: string, term: Term):
       student_id: studentId,
       scope: term.scope,
       scope_id: term.scopeId,
-      kind: "number",
+      kind,
       version: (last?.version ?? 0) + 1,
       reference,
       snapshot: snapshot as unknown as object,
@@ -457,6 +636,7 @@ export async function cardForPrint(ctx: RequestCtx, id: string) {
   const replaced = versions[0]!.id !== card.id;
   return {
     card,
+    kind: card.kind,
     versions,
     snapshot: { ...(card.snapshot as unknown as ReportCardData), replaced },
   };

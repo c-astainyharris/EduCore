@@ -173,6 +173,15 @@ export const paymentListQuery = z
 
 export const reasonSchema = z.object({ reason: z.string().trim().min(10).max(500) }).strict();
 
+/** FIN-11: ask to reduce what a bill charges; another person must approve it. */
+export const discountCreateSchema = z
+  .object({
+    amountMinor: z.number().int().positive().max(1_000_000_000_00),
+    reason: z.string().trim().min(10).max(500),
+  })
+  .strict();
+export type DiscountCreateInput = z.infer<typeof discountCreateSchema>;
+
 export const guardianInput = z
   .object({
     fullName: z.string().trim().min(2).max(120),
@@ -200,6 +209,109 @@ export type AdmissionCreateInput = z.infer<typeof admissionCreateSchema>;
 export const admissionApproveSchema = z
   .object({ sectionId: uuid, notDuplicateConfirmed: z.boolean().default(false) })
   .strict();
+
+/** STU-02: the applications list can be narrowed to one status and class. */
+export const admissionQuerySchema = z
+  .object({
+    status: z.enum(["draft", "submitted", "incomplete", "approved", "rejected"]).optional(),
+    classId: uuid.optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(200),
+  })
+  .strict();
+
+/** STU-02: why an application goes back for more information or is refused. */
+export const admissionReasonSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
+
+/** STU-05: a kept document (birth certificate, immunization record...) is PDF or JPEG, max 5 MB. */
+export const STUDENT_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
+export const studentDocumentUploadSchema = z
+  .object({
+    type: z.string().trim().min(2).max(40),
+    data: z
+      .string()
+      .max(Math.ceil((STUDENT_DOCUMENT_MAX_BYTES * 4) / 3) + 8)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })
+  .strict();
+export type StudentDocumentUpload = z.infer<typeof studentDocumentUploadSchema>;
+
+/** RES-10: rating cells for a Nursery/Kindergarten gradesheet; version guards like scores. */
+export const ratingsPutSchema = z
+  .object({
+    version: z.number().int().min(0),
+    cells: z
+      .array(
+        z
+          .object({
+            studentId: uuid,
+            itemKey: z.string().trim().min(1).max(60),
+            ratingCode: z.string().trim().min(1).max(10).nullable().optional(),
+            notAssessed: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .max(4000),
+  })
+  .strict();
+export type RatingsPutInput = z.infer<typeof ratingsPutSchema>;
+
+/** RES-06: ask to change grades that are already released; applied only on approval. */
+export const correctionRequestSchema = z
+  .object({
+    reason: z.string().trim().min(10).max(500),
+    cells: z
+      .array(
+        z
+          .object({
+            assessmentId: uuid,
+            studentId: uuid,
+            score: z.number().min(0).max(1000).nullable(),
+            flag: z.enum(["absent", "excused"]).nullable().optional(),
+          })
+          .strict(),
+      )
+      .max(2000)
+      .optional(),
+    ratings: z
+      .array(
+        z
+          .object({
+            studentId: uuid,
+            itemKey: z.string().trim().min(1).max(60),
+            ratingCode: z.string().trim().min(1).max(10).nullable().optional(),
+            notAssessed: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .max(4000)
+      .optional(),
+  })
+  .strict()
+  .refine((v) => (v.cells?.length ?? 0) + (v.ratings?.length ?? 0) > 0, {
+    message: "Give at least one changed grade",
+  });
+export type CorrectionRequestInput = z.infer<typeof correctionRequestSchema>;
+
+/** RES-11: marks from the student's previous school, entered by staff and approved by another. */
+export const transferGradesCreateSchema = z
+  .object({
+    sourceSchool: z.string().trim().min(2).max(120),
+    entries: z
+      .array(
+        z
+          .object({
+            subjectId: uuid,
+            scope: z.enum(["period", "exam"]),
+            scopeId: uuid,
+            value: z.number().min(0).max(100),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(60),
+  })
+  .strict();
+export type TransferGradesCreateInput = z.infer<typeof transferGradesCreateSchema>;
 
 /** RES-09, D53: conduct, progress and remarks for a class, for one period (class teacher) or semester (principal). */
 const markCode = z.enum(["E", "G", "S", "I", "U"]).nullable();

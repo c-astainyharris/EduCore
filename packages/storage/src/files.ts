@@ -6,7 +6,13 @@ import type { FileStore } from "./stores.js";
 import { detectType, MAX_BYTES, MIME, type FileType } from "./types.js";
 
 /** What the file is for; part of its storage key, so keys never carry personal details. */
-export type FileKind = "receipt" | "report_card" | "import" | "import_errors" | "logo";
+export type FileKind =
+  | "receipt"
+  | "report_card"
+  | "import"
+  | "import_errors"
+  | "logo"
+  | "student_document";
 
 /**
  * generated: made by EduCore itself (receipts, report cards, error lists).

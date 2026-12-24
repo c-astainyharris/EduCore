@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useForm, useFieldArray } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, FileSpreadsheet, Plus, Search, UserPlus } from "lucide-react";
-import { admissionCreateSchema, type AdmissionCreateInput } from "@educore/shared";
+import { ArrowLeft, FileSpreadsheet, Search, UserPlus } from "lucide-react";
+import type { AdmissionCreateInput } from "@educore/shared";
+import { AdmissionForm, StudentDocumentsCard } from "./admissions";
+import { TransferGradesCard } from "./transferGrades";
 import { t } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
@@ -189,7 +189,7 @@ interface StudentDetail extends StudentRow, StudentForChange {
   parents: ParentLink[];
 }
 
-type ProfileTab = "details" | "parents" | "fees";
+type ProfileTab = "details" | "parents" | "fees" | "documents" | "transfer";
 
 export function StudentProfilePage() {
   const { id = "" } = useParams();
@@ -197,6 +197,7 @@ export function StudentProfilePage() {
   const [tab, setTab] = useState<ProfileTab>("details");
   const q = useQuery({ queryKey: ["student", id], queryFn: () => api.get<StudentDetail>(`/students/${id}`) });
   const showFees = feature("fees") && can(["finance.read", "payment.record"]);
+  const showTransfer = feature("grades") && can(["transfer_grades.enter", "correction.approve"]);
   const fees = useQuery({
     queryKey: ["statement", id],
     queryFn: () => api.get<Statement>(`/students/${id}/statement`),
@@ -231,6 +232,8 @@ export function StudentProfilePage() {
     { key: "parents", label: t("students.parents") },
   ];
   if (showFees) tabs.push({ key: "fees", label: t("nav.fees") });
+  if (showTransfer) tabs.push({ key: "transfer", label: t("transfer.title") });
+  tabs.push({ key: "documents", label: t("documents.title") });
   return (
     <>
       <PageHeader
@@ -281,6 +284,8 @@ export function StudentProfilePage() {
             )}
           </Card>
         ) : null}
+        {tab === "documents" ? <StudentDocumentsCard studentId={s.id} /> : null}
+        {tab === "transfer" ? <TransferGradesCard studentId={s.id} /> : null}
         {tab === "fees" ? (
           fees.isLoading ? (
             <Skeleton className="h-40" />
@@ -321,19 +326,6 @@ export function AdmissionPage() {
   const [created, setCreated] = useState<{ id: string; classId: string; duplicates: unknown[] } | null>(null);
   const [sectionId, setSectionId] = useState("");
   const [notDuplicate, setNotDuplicate] = useState(false);
-  const form = useForm<AdmissionCreateInput>({
-    resolver: zodResolver(admissionCreateSchema),
-    defaultValues: {
-      firstName: "",
-      lastName: "",
-      dateOfBirth: "",
-      sex: "female",
-      appliedClassId: "",
-      guardians: [{ fullName: "", relationship: "", phone: "+231" }],
-    },
-  });
-  const guardians = useFieldArray({ control: form.control, name: "guardians" });
-  const { errors } = form.formState;
   const create = useMutation({
     mutationFn: (v: AdmissionCreateInput) =>
       api.post<{ id: string; possibleDuplicates: unknown[] }>("/admissions", {
@@ -375,122 +367,12 @@ export function AdmissionPage() {
         }
       />
       {!created ? (
-        <form onSubmit={form.handleSubmit((v) => create.mutate(v))} className="space-y-5" noValidate>
-          {create.error ? (
-            <Alert tone="danger">
-              {isApiError(create.error) ? create.error.message : t("error.INTERNAL")}
-            </Alert>
-          ) : null}
-          <Card>
-            <CardHeader title={t("students.details")} />
-            <CardBody className="grid gap-4 sm:grid-cols-3">
-              <Field label={t("form.firstName")} required error={errors.firstName?.message}>
-                {(p) => <Input {...p} {...form.register("firstName")} />}
-              </Field>
-              <Field label={t("form.middleName")} error={errors.middleName?.message}>
-                {(p) => <Input {...p} {...form.register("middleName")} />}
-              </Field>
-              <Field label={t("form.lastName")} required error={errors.lastName?.message}>
-                {(p) => <Input {...p} {...form.register("lastName")} />}
-              </Field>
-              <Field label={t("form.dateOfBirth")} required error={errors.dateOfBirth?.message}>
-                {(p) => <Input {...p} type="date" {...form.register("dateOfBirth")} />}
-              </Field>
-              <Field label={t("form.sex")} required>
-                {(p) => (
-                  <Select {...p} {...form.register("sex")}>
-                    <option value="female">{t("form.sexFemale")}</option>
-                    <option value="male">{t("form.sexMale")}</option>
-                  </Select>
-                )}
-              </Field>
-              <Field
-                label={t("form.class")}
-                required
-                error={errors.appliedClassId ? t("form.required") : undefined}
-              >
-                {(p) => (
-                  <Select {...p} {...form.register("appliedClassId")}>
-                    <option value="">{t("form.choose")}</option>
-                    {(levels.data?.data ?? []).map((l) => (
-                      <optgroup key={l.id} label={l.name}>
-                        {l.classes.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-              <Field label={t("form.nationality")}>
-                {(p) => <Input {...p} {...form.register("nationality")} placeholder="Liberian" />}
-              </Field>
-              <Field label={t("form.previousSchool")}>
-                {(p) => <Input {...p} {...form.register("previousSchool")} />}
-              </Field>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader
-              title={t("students.parents")}
-              description={t("students.parentsHelp")}
-              action={
-                guardians.fields.length < 2 ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Plus className="h-4 w-4" aria-hidden />}
-                    onClick={() => guardians.append({ fullName: "", relationship: "", phone: "+231" })}
-                  >
-                    {t("students.addParent")}
-                  </Button>
-                ) : null
-              }
-            />
-            <CardBody className="space-y-5">
-              {guardians.fields.map((g, i) => (
-                <div key={g.id} className="grid gap-4 sm:grid-cols-3">
-                  <Field
-                    label={t("form.parentName")}
-                    required
-                    error={errors.guardians?.[i]?.fullName?.message}
-                  >
-                    {(p) => <Input {...p} {...form.register(`guardians.${i}.fullName`)} />}
-                  </Field>
-                  <Field
-                    label={t("form.relationship")}
-                    required
-                    error={errors.guardians?.[i]?.relationship?.message}
-                  >
-                    {(p) => (
-                      <Input
-                        {...p}
-                        placeholder={t("students.relationshipHint")}
-                        {...form.register(`guardians.${i}.relationship`)}
-                      />
-                    )}
-                  </Field>
-                  <Field
-                    label={t("form.parentPhone")}
-                    required
-                    hint={t("auth.phoneOrEmailHint")}
-                    error={errors.guardians?.[i]?.phone?.message}
-                  >
-                    {(p) => <Input {...p} inputMode="tel" {...form.register(`guardians.${i}.phone`)} />}
-                  </Field>
-                </div>
-              ))}
-            </CardBody>
-          </Card>
-          <div className="flex justify-end">
-            <Button type="submit" size="lg" loading={create.isPending}>
-              {t("students.sendForApproval")}
-            </Button>
-          </div>
-        </form>
+        <AdmissionForm
+          submitLabel={t("students.sendForApproval")}
+          pending={create.isPending}
+          error={create.error}
+          onSubmit={(v) => create.mutate(v)}
+        />
       ) : (
         <Card>
           <CardHeader title={t("students.waitingApproval")} description={t("students.waitingApprovalHelp")} />

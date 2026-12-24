@@ -24,7 +24,7 @@ import {
 import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
 import { classReportRoutes } from "./classReports.js";
 import { promotionRoutes } from "./promotions.js";
@@ -40,10 +40,11 @@ import {
   type IssueOutcome,
 } from "./reportCards.js";
 import { isUsable } from "@educore/shared";
+import { missingRatingCells, ratingItemsOf, ratingScaleOf } from "./ratingDef.js";
 
 type Gradesheet = NonNullable<Awaited<ReturnType<RequestCtx["tx"]["gradesheets"]["findUnique"]>>>;
 
-async function loadSheet(ctx: RequestCtx, id: string): Promise<Gradesheet> {
+export async function loadSheet(ctx: RequestCtx, id: string): Promise<Gradesheet> {
   const gs = await ctx.tx.gradesheets.findUnique({ where: { id } });
   if (!gs) throw new AppError("NOT_FOUND");
   // Record check: a teacher sees only gradesheets they own; release-holders see all.
@@ -57,7 +58,7 @@ function assertOwnerTeacher(ctx: RequestCtx, gs: Gradesheet) {
   if (gs.status !== "draft" && gs.status !== "returned") throw new AppError("INVALID_STATE");
 }
 
-async function roster(ctx: RequestCtx, sectionId: string) {
+export async function roster(ctx: RequestCtx, sectionId: string) {
   const enr = await ctx.tx.enrollments.findMany({
     where: { section_id: sectionId, status: "active" },
     select: { student_id: true },
@@ -69,7 +70,12 @@ async function roster(ctx: RequestCtx, sectionId: string) {
   });
 }
 
-async function event(ctx: RequestCtx, gradesheetId: string, action: string, reason: string | null = null) {
+export async function event(
+  ctx: RequestCtx,
+  gradesheetId: string,
+  action: string,
+  reason: string | null = null,
+) {
   await ctx.tx.gradesheetEvents.create({
     data: {
       id: uuidv7(),
@@ -228,6 +234,10 @@ export const gradesRoutes: RouteDef[] = [
         orderBy: { created_at: "asc" },
       });
       const subject = await ctx.tx.subjects.findUnique({ where: { id: gs.subject_id } });
+      const ratingCells =
+        scheme.kind === "rating"
+          ? await ctx.tx.gradesheetRatings.findMany({ where: { gradesheet_id: gs.id } })
+          : [];
       const section = await ctx.tx.sections.findUnique({ where: { id: gs.section_id } });
       const klass = section ? await ctx.tx.classes.findUnique({ where: { id: section.class_id } }) : null;
       const period = gs.period_id
@@ -246,6 +256,14 @@ export const gradesRoutes: RouteDef[] = [
           version: gs.version,
           returnReason: gs.return_reason,
           schemeKind: scheme.kind,
+          ratingScale: ratingScaleOf(scheme.definition),
+          ratingItems: ratingItemsOf(scheme.definition, subject?.code ?? ""),
+          ratings: ratingCells.map((r) => ({
+            studentId: r.student_id,
+            itemKey: r.item_key,
+            ratingCode: r.rating_code,
+            notAssessed: r.not_assessed,
+          })),
           categories: (scheme.definition as unknown as NumberScheme).categories ?? [],
           assessments: assessments.map((a) => ({
             id: a.id,
@@ -347,25 +365,32 @@ export const gradesRoutes: RouteDef[] = [
     handler: async (ctx, { params }) => {
       const gs = await loadSheet(ctx, idParam(params));
       assertOwnerTeacher(ctx, gs);
-      const assessments = await ctx.tx.assessments.findMany({ where: { gradesheet_id: gs.id } });
-      if (gs.type === "period") {
-        const scheme = await ctx.tx.gradingSchemes.findUniqueOrThrow({ where: { id: gs.scheme_id } });
-        const cats = (scheme.definition as unknown as NumberScheme).categories ?? [];
-        const empty = cats.filter((c) => !assessments.some((a) => a.category === c.name)).map((c) => c.name);
-        if (empty.length) throw new AppError("CATEGORY_EMPTY", { details: { categories: empty } });
-      }
-      if (assessments.length === 0) throw new AppError("GRADESHEET_INCOMPLETE");
-      const students = await roster(ctx, gs.section_id);
-      const filled = await ctx.tx.assessmentScores.count({
-        where: {
-          assessment_id: { in: assessments.map((a) => a.id) },
-          student_id: { in: students.map((s) => s.id) },
-        },
-      });
-      if (filled < assessments.length * students.length)
-        throw new AppError("GRADESHEET_INCOMPLETE", {
-          details: { missing: assessments.length * students.length - filled },
+      if (gs.type === "rating") {
+        const missing = await missingRatingCells(ctx.tx, gs);
+        if (missing) throw new AppError("GRADESHEET_INCOMPLETE", { details: { missing } });
+      } else {
+        const assessments = await ctx.tx.assessments.findMany({ where: { gradesheet_id: gs.id } });
+        if (gs.type === "period") {
+          const scheme = await ctx.tx.gradingSchemes.findUniqueOrThrow({ where: { id: gs.scheme_id } });
+          const cats = (scheme.definition as unknown as NumberScheme).categories ?? [];
+          const empty = cats
+            .filter((c) => !assessments.some((a) => a.category === c.name))
+            .map((c) => c.name);
+          if (empty.length) throw new AppError("CATEGORY_EMPTY", { details: { categories: empty } });
+        }
+        if (assessments.length === 0) throw new AppError("GRADESHEET_INCOMPLETE");
+        const students = await roster(ctx, gs.section_id);
+        const filled = await ctx.tx.assessmentScores.count({
+          where: {
+            assessment_id: { in: assessments.map((a) => a.id) },
+            student_id: { in: students.map((s) => s.id) },
+          },
         });
+        if (filled < assessments.length * students.length)
+          throw new AppError("GRADESHEET_INCOMPLETE", {
+            details: { missing: assessments.length * students.length - filled },
+          });
+      }
       await ctx.tx.gradesheets.update({
         where: { id: gs.id },
         data: { status: "submitted", return_reason: null, version: { increment: 1 } },
@@ -529,9 +554,10 @@ export const gradesRoutes: RouteDef[] = [
     summary: "One report card for printing, from its stored snapshot, with its versions (11.6)",
     handler: async (ctx, { params }) => {
       requireWholeSchool(ctx);
-      const { snapshot, versions } = await cardForPrint(ctx, idParam(params));
+      const { snapshot, versions, kind } = await cardForPrint(ctx, idParam(params));
       return {
         body: {
+          kind,
           snapshot,
           versions: versions.map((v) => ({ id: v.id, version: v.version, issuedOn: isoDay(v.released_at) })),
         },
@@ -557,56 +583,6 @@ export const gradesRoutes: RouteDef[] = [
       };
     },
   }),
-  planned(
-    "put",
-    "/gradesheets/:id/ratings",
-    "grades",
-    "grades.enter",
-    "Save Nursery and Kindergarten ratings (RES-10)",
-  ),
-  planned(
-    "post",
-    "/gradesheets/:id/corrections",
-    "grades",
-    "correction.request",
-    "Ask to change released grades (RES-06)",
-  ),
-  planned(
-    "post",
-    "/corrections/:id/approve",
-    "grades",
-    "correction.approve",
-    "Approve a correction; new report card version (RES-06, SOD-01)",
-  ),
-  planned("post", "/corrections/:id/reject", "grades", "correction.approve", "Say no to a correction"),
-  planned(
-    "get",
-    "/students/:id/transfer-grades",
-    "grades",
-    "transfer_grades.enter",
-    "Grades from the old school (RES-11)",
-  ),
-  planned(
-    "post",
-    "/students/:id/transfer-grades",
-    "grades",
-    "transfer_grades.enter",
-    "Enter grades from the old school (RES-11)",
-  ),
-  planned(
-    "post",
-    "/transfer-grades/:id/approve",
-    "grades",
-    "correction.approve",
-    "Approve grades from the old school (RES-11, SOD-01)",
-  ),
-  planned(
-    "get",
-    "/students/:id/transcript",
-    "transcripts",
-    "report.read",
-    "Transcript for years recorded in EduCore (RES-07)",
-  ),
 ];
 
 /**
@@ -666,6 +642,15 @@ async function releaseSheet(ctx: RequestCtx, gs: Gradesheet, reason: string | nu
     if (isUsable(ctx.features, "report_cards"))
       for (const term of await termsOfSheet(ctx, gs))
         for (const x of scored) await issueCard(ctx, x.student_id, term);
+  } else if (gs.type === "rating" && isUsable(ctx.features, "report_cards")) {
+    // Rating sheets feed the Nursery/KG cards the same way (11.5, D59).
+    const rated = await ctx.tx.gradesheetRatings.findMany({
+      where: { gradesheet_id: gs.id },
+      select: { student_id: true },
+      distinct: ["student_id"],
+    });
+    for (const term of await termsOfSheet(ctx, gs))
+      for (const x of rated) await issueCard(ctx, x.student_id, term);
   }
   await event(ctx, gs.id, "release", reason);
   await audit(ctx, {
@@ -679,7 +664,7 @@ async function releaseSheet(ctx: RequestCtx, gs: Gradesheet, reason: string | nu
 }
 
 /** Number grading for one period gradesheet (11.4), stored per student at release. */
-async function storePeriodResults(ctx: RequestCtx, gs: Gradesheet) {
+export async function storePeriodResults(ctx: RequestCtx, gs: Gradesheet) {
   const scheme = await ctx.tx.gradingSchemes.findUniqueOrThrow({ where: { id: gs.scheme_id } });
   const def = {
     ...DEFAULT_SCHEME,

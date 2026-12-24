@@ -29,7 +29,7 @@ describe("role-aware navigation", () => {
   });
   it("Registrar + Finance Officer sees both sets (D41)", () => {
     const nav = navFor(["registrar", "finance_officer"]);
-    expect(nav).toContain("/students/new");
+    expect(nav).toContain("/admissions");
     expect(nav).toContain("/fees");
   });
   it("report cards are for school-wide staff, never teachers (D59)", () => {

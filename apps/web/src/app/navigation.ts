@@ -54,7 +54,7 @@ export const SCHOOL_NAV: NavGroup[] = [
     items: [
       { word: "nav.overview", to: "/", icon: LayoutDashboard, anyOf: ["dashboard.read"] },
       { word: "nav.students", to: "/students", icon: Users, anyOf: ["student.read"] },
-      { word: "nav.admissions", to: "/students/new", icon: UserPlus, anyOf: ["admission.manage"] },
+      { word: "nav.admissions", to: "/admissions", icon: UserPlus, anyOf: ["admission.manage"] },
       {
         word: "nav.portalAccounts",
         to: "/portal-accounts",
@@ -163,6 +163,13 @@ export const SCHOOL_NAV: NavGroup[] = [
         feature: "fees",
       },
       { word: "nav.feeSetup", to: "/fees/setup", icon: Settings2, anyOf: ["fee.setup"], feature: "fees" },
+      {
+        word: "nav.financeReports",
+        to: "/fees/reports",
+        icon: BarChart3,
+        anyOf: ["finance.read", "day.close"],
+        feature: "fees",
+      },
       {
         word: "nav.messages",
         to: "/messages",

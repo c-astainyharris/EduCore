@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, Receipt, Search, Wallet } from "lucide-react";
 import { CURRENCIES, toMinor, uuidv7, type Currency } from "@educore/shared";
-import { t } from "@/words";
+import { t, type WordKey } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
 import { PageHeader } from "@/components/ui/page";
@@ -140,6 +140,8 @@ export function FeesPage() {
 function StatementView({ s, onChange }: { s: Statement; onChange: () => void }) {
   const { can } = useSession();
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [reduceBill, setReduceBill] = useState<Statement["bills"][number] | null>(null);
+  const [voidBill, setVoidBill] = useState<Statement["bills"][number] | null>(null);
   return (
     <div className="space-y-5">
       <Card>
@@ -201,6 +203,25 @@ function StatementView({ s, onChange }: { s: Statement; onChange: () => void }) 
                 className: "text-right",
               },
               { key: "st", header: t("status.label"), cell: (b) => <StatusBadge status={b.status} /> },
+              {
+                key: "x",
+                header: <span className="sr-only">{t("action.more")}</span>,
+                cell: (b) =>
+                  b.status === "void" ? null : (
+                    <span className="flex gap-1">
+                      {can("discount.request") && b.balanceMinor > 0 ? (
+                        <Button size="sm" variant="ghost" onClick={() => setReduceBill(b)}>
+                          {t("money.reduceBill")}
+                        </Button>
+                      ) : null}
+                      {can("invoice.void.request") ? (
+                        <Button size="sm" variant="ghost" onClick={() => setVoidBill(b)}>
+                          {t("money.cancelBill")}
+                        </Button>
+                      ) : null}
+                    </span>
+                  ),
+              },
             ]}
           />
         )}
@@ -262,7 +283,131 @@ function StatementView({ s, onChange }: { s: Statement; onChange: () => void }) 
         )}
       </Card>
       <CancelDialog paymentId={cancelId} onClose={() => setCancelId(null)} />
+      <ReduceBillDialog bill={reduceBill} onClose={() => setReduceBill(null)} />
+      <VoidBillDialog bill={voidBill} onClose={() => setVoidBill(null)} />
     </div>
+  );
+}
+
+function ReduceBillDialog({
+  bill,
+  onClose,
+}: {
+  bill: Statement["bills"][number] | null;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const minor = toMinor(amount);
+  const m = useMutation({
+    mutationFn: () => api.post(`/invoices/${bill!.id}/discounts`, { amountMinor: minor, reason }),
+    onSuccess: async () => {
+      toast("success", t("money.reductionAsked"));
+      setAmount("");
+      setReason("");
+      onClose();
+      await qc.invalidateQueries({ queryKey: ["statement"] });
+    },
+    onError: (e) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL")),
+  });
+  return (
+    <Dialog
+      open={bill !== null}
+      onOpenChange={(o) => !o && onClose()}
+      title={t("money.reduceBill")}
+      description={bill ? `${bill.number} · ${t("money.balance")} ` : undefined}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            loading={m.isPending}
+            disabled={!minor || minor > bill!.balanceMinor || reason.trim().length < 10}
+            onClick={() => m.mutate()}
+          >
+            {t("action.save")}
+          </Button>
+        </>
+      }
+    >
+      {m.error ? (
+        <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
+      ) : null}
+      <div className="space-y-4">
+        <p className="text-sm text-ink-soft">{t("money.reduceHelp")}</p>
+        {bill ? (
+          <p className="text-sm">
+            <Money amountMinor={bill.balanceMinor} currency={bill.currency} className="font-semibold" />
+          </p>
+        ) : null}
+        <Field label={t("money.reduceAmount")} required>
+          {(p) => (
+            <Input
+              {...p}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+            />
+          )}
+        </Field>
+        <Field label={t("form.reason")} hint={t("form.reasonHint")} required>
+          {(p) => <Textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+function VoidBillDialog({ bill, onClose }: { bill: Statement["bills"][number] | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const m = useMutation({
+    mutationFn: () => api.post(`/invoices/${bill!.id}/void-requests`, { reason }),
+    onSuccess: async () => {
+      toast("success", t("money.billCancelAsked"));
+      setReason("");
+      onClose();
+      await qc.invalidateQueries({ queryKey: ["statement"] });
+    },
+    onError: (e) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL")),
+  });
+  return (
+    <Dialog
+      open={bill !== null}
+      onOpenChange={(o) => !o && onClose()}
+      title={t("money.cancelBill")}
+      description={bill?.number}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            variant="danger"
+            loading={m.isPending}
+            disabled={reason.trim().length < 10}
+            onClick={() => m.mutate()}
+          >
+            {t("money.cancelBill")}
+          </Button>
+        </>
+      }
+    >
+      {m.error ? (
+        <Alert tone="danger">{isApiError(m.error) ? m.error.message : t("error.INTERNAL")}</Alert>
+      ) : null}
+      <div className="space-y-4">
+        <p className="text-sm text-ink-soft">{t("money.cancelBillHelp")}</p>
+        <Field label={t("form.reason")} hint={t("form.reasonHint")} required>
+          {(p) => <Textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}
+        </Field>
+      </div>
+    </Dialog>
   );
 }
 
@@ -448,25 +593,46 @@ function CancelDialog({ paymentId, onClose }: { paymentId: string | null; onClos
   );
 }
 
+interface ApprovalItem {
+  id: string;
+  kind: "payment_cancellation" | "fee_reduction" | "bill_cancellation";
+  reason: string;
+  requestedBy: string;
+  amountMinor: number;
+  currency: Currency;
+  label: string | null;
+  createdAt: string;
+  mine: boolean;
+}
+
 interface Approvals {
   gradesheetsWaiting: number;
-  data: {
-    id: string;
-    kind: string;
-    reason: string;
-    amountMinor: number;
-    currency: Currency;
-    createdAt: string;
-    mine: boolean;
-  }[];
+  data: ApprovalItem[];
 }
+
+const APPROVE_PATH: Record<ApprovalItem["kind"], (id: string) => string> = {
+  payment_cancellation: (id) => `/reversals/${id}/approve`,
+  fee_reduction: (id) => `/discounts/${id}/approve`,
+  bill_cancellation: (id) => `/invoice-void-requests/${id}/approve`,
+};
+const REJECT_PATH: Record<ApprovalItem["kind"], (id: string) => string> = {
+  payment_cancellation: (id) => `/reversals/${id}/reject`,
+  fee_reduction: (id) => `/discounts/${id}/reject`,
+  bill_cancellation: (id) => `/invoice-void-requests/${id}/reject`,
+};
+const KIND_WORD: Record<ApprovalItem["kind"], WordKey> = {
+  payment_cancellation: "approvals.kind.payment_cancellation",
+  fee_reduction: "approvals.kind.fee_reduction",
+  bill_cancellation: "approvals.kind.bill_cancellation",
+};
 
 export function ApprovalsPage() {
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["approvals"], queryFn: () => api.get<Approvals>("/approvals") });
+  const [rejecting, setRejecting] = useState<ApprovalItem | null>(null);
   const approve = useMutation({
-    mutationFn: (id: string) => api.post(`/reversals/${id}/approve`, {}),
+    mutationFn: (a: ApprovalItem) => api.post(APPROVE_PATH[a.kind](a.id), {}),
     onSuccess: async () => {
       toast("success", t("toast.approved"));
       await qc.invalidateQueries({ queryKey: ["approvals"] });
@@ -495,29 +661,41 @@ export function ApprovalsPage() {
             </Alert>
           ) : null}
           <Card>
-            <CardHeader title={t("approvals.cancellations")} />
+            <CardHeader title={t("approvals.all")} />
             {q.data!.data.length === 0 ? (
               <EmptyState title={t("empty.approvals")} />
             ) : (
               <ul className="divide-y divide-surface-line">
                 {q.data!.data.map((a) => (
-                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <li
+                    key={`${a.kind}:${a.id}`}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                  >
                     <div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                        {t(KIND_WORD[a.kind])}
+                        {a.label ? <span className="ml-2 font-mono">{a.label}</span> : null}
+                      </div>
                       <Money amountMinor={a.amountMinor} currency={a.currency} className="font-semibold" />
                       <div className="text-sm text-ink-soft">{a.reason}</div>
                     </div>
                     {a.mine ? (
                       <span className="text-sm text-ink-soft">{t("approvals.yourRequest")}</span>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="success"
-                        icon={<Check className="h-4 w-4" aria-hidden />}
-                        loading={approve.isPending && approve.variables === a.id}
-                        onClick={() => approve.mutate(a.id)}
-                      >
-                        {t("action.approve")}
-                      </Button>
+                      <span className="flex gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setRejecting(a)}>
+                          {t("action.reject")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="success"
+                          icon={<Check className="h-4 w-4" aria-hidden />}
+                          loading={approve.isPending && approve.variables?.id === a.id}
+                          onClick={() => approve.mutate(a)}
+                        >
+                          {t("action.approve")}
+                        </Button>
+                      </span>
                     )}
                   </li>
                 ))}
@@ -526,6 +704,51 @@ export function ApprovalsPage() {
           </Card>
         </div>
       )}
+      <RejectDialog item={rejecting} onClose={() => setRejecting(null)} />
     </>
+  );
+}
+
+function RejectDialog({ item, onClose }: { item: ApprovalItem | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const m = useMutation({
+    mutationFn: () => api.post(REJECT_PATH[item!.kind](item!.id), { reason }),
+    onSuccess: async () => {
+      toast("success", t("toast.saved"));
+      setReason("");
+      onClose();
+      await qc.invalidateQueries({ queryKey: ["approvals"] });
+    },
+    onError: (e) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL")),
+  });
+  return (
+    <Dialog
+      open={item !== null}
+      onOpenChange={(o) => !o && onClose()}
+      title={t("action.reject")}
+      description={item ? `${t(KIND_WORD[item.kind])}${item.label ? ` · ${item.label}` : ""}` : undefined}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            variant="danger"
+            loading={m.isPending}
+            disabled={reason.trim().length < 10}
+            onClick={() => m.mutate()}
+          >
+            {t("action.reject")}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-sm text-ink-soft">{t("approvals.rejectHelp")}</p>
+      <Field label={t("form.reason")} hint={t("form.reasonHint")} required>
+        {(p) => <Textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}
+      </Field>
+    </Dialog>
   );
 }

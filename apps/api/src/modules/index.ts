@@ -9,7 +9,9 @@ import { studentsRoutes } from "./students/routes.js";
 import { attendanceRoutes } from "./attendance/routes.js";
 import { attendanceReportRoutes } from "./attendance/reports.js";
 import { gradesRoutes } from "./grades/routes.js";
+import { gradeExtrasRoutes } from "./grades/extras.js";
 import { financeRoutes } from "./finance/routes.js";
+import { financeExtrasRoutes } from "./finance/extras.js";
 import { portalRoutes } from "./portal/routes.js";
 import { reportingRoutes } from "./reporting/routes.js";
 import { auditRoutes } from "./audit/routes.js";
@@ -33,7 +35,9 @@ export const ROUTES: RouteDef[] = [
   ...attendanceRoutes,
   ...attendanceReportRoutes,
   ...gradesRoutes,
+  ...gradeExtrasRoutes,
   ...financeRoutes,
+  ...financeExtrasRoutes,
   ...portalRoutes,
   ...reportingRoutes,
   ...auditRoutes,

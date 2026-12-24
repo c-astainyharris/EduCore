@@ -112,6 +112,16 @@ export async function refreshSemesterAndYear(
   const examScores = await ctx.tx.assessmentScores.findMany({
     where: { assessment_id: { in: examAssessments.map((a) => a.id) }, student_id: { in: p.studentIds } },
   });
+  // Approved old-school exam marks (RES-11) count where the student has no own exam score.
+  const transferExams = await ctx.tx.transferGrades.findMany({
+    where: {
+      student_id: { in: p.studentIds },
+      subject_id: p.subjectId,
+      scope: "exam",
+      scope_id: semester.id,
+      status: "approved",
+    },
+  });
   const examFrom = isoDay(semester.exam_starts_on ?? semester.ends_on);
   const examTo = isoDay(semester.exam_ends_on ?? semester.ends_on);
 
@@ -132,13 +142,15 @@ export async function refreshSemesterAndYear(
     if (inRange(examFrom, examTo)) {
       const score = examScores.find((s) => s.student_id === studentId);
       const a = score && examAssessments.find((x) => x.id === score.assessment_id);
-      if (!score || !a) complete = false;
-      else
+      const tr = transferExams.find((x) => x.student_id === studentId);
+      if (score && a)
         exam = examPercent(
           Number(a.max_score),
           score.flag ? { flag: score.flag } : { score: Number(score.score) },
           p.def.absentScoring,
         );
+      else if (tr) exam = toDec(tr.value.toString());
+      else complete = false;
     }
     if (!complete) continue;
     await upsertResult(ctx, {

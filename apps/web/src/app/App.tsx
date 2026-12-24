@@ -17,6 +17,7 @@ import {
 } from "@/pages/auth";
 import { OverviewPage } from "@/pages/Overview";
 import { AdmissionPage, StudentProfilePage, StudentsPage } from "@/pages/students";
+import { AdmissionsPage } from "@/pages/admissions";
 import { LevelsPage, SubjectsPage, YearsPage } from "@/pages/setup";
 import { ClassSetupPage } from "@/pages/setupClasses";
 import { YearStartPage } from "@/pages/newYear";
@@ -32,6 +33,7 @@ import { PromotionsPage } from "@/pages/promotions";
 import { StaffPage } from "@/pages/staff";
 import { PortalAccountsPage } from "@/pages/portalAccounts";
 import { BillsPage, CheckingPage, FeeSetupPage } from "@/pages/bills";
+import { FinanceReportsPage } from "@/pages/financeReports";
 import { PortalHomePage, PortalStudentPage } from "@/pages/portal";
 import { AccountPage } from "@/pages/account";
 import { SupportAccessPage } from "@/pages/supportAccess";
@@ -133,6 +135,14 @@ export function AppRoutes() {
           element={
             <Need perm="import.run">
               <ImportStudentsPage />
+            </Need>
+          }
+        />
+        <Route
+          path="admissions"
+          element={
+            <Need perm="admission.manage">
+              <AdmissionsPage />
             </Need>
           }
         />
@@ -266,6 +276,14 @@ export function AppRoutes() {
           element={
             <Need perm="fee.setup" feature="fees">
               <FeeSetupPage />
+            </Need>
+          }
+        />
+        <Route
+          path="fees/reports"
+          element={
+            <Need perm={["finance.read", "day.close"]} feature="fees">
+              <FinanceReportsPage />
             </Need>
           }
         />

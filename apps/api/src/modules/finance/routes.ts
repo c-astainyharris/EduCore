@@ -14,7 +14,7 @@ import { audit } from "../../audit/audit.js";
 import { AppError } from "../../http/errors.js";
 import { withIdempotency } from "../../http/idempotency.js";
 import { dateOnly, idParam, isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { QUEUES } from "../../jobs/queue.js";
 import { remakeReceiptPdf } from "../files/links.js";
 import { nextCounter } from "../students/routes.js";
@@ -418,65 +418,71 @@ export const financeRoutes: RouteDef[] = [
       const payments = await ctx.tx.payments.findMany({
         where: { id: { in: reversals.map((r) => r.payment_id) } },
       });
+      const receipts = await ctx.tx.receipts.findMany({
+        where: { payment_id: { in: payments.map((p) => p.id) } },
+      });
+      const discounts = await ctx.tx.discounts.findMany({
+        where: { status: "requested" },
+        orderBy: { created_at: "asc" },
+      });
+      const voids = await ctx.tx.invoiceVoidRequests.findMany({
+        where: { status: "requested" },
+        orderBy: { created_at: "asc" },
+      });
+      const invoiceIds = [
+        ...new Set([...discounts.map((d) => d.invoice_id), ...voids.map((v) => v.invoice_id)]),
+      ];
+      const invoices = await ctx.tx.invoices.findMany({ where: { id: { in: invoiceIds } } });
       const gradesheets = await ctx.tx.gradesheets.count({ where: { status: "submitted" } });
       return {
         body: {
           gradesheetsWaiting: gradesheets,
-          data: reversals.map((r) => {
-            const p = payments.find((x) => x.id === r.payment_id)!;
-            return {
-              id: r.id,
-              kind: "payment_cancellation",
-              reason: r.reason,
-              requestedBy: r.requested_by,
-              amountMinor: Number(p.amount_minor),
-              currency: p.currency,
-              createdAt: r.created_at,
-              mine: r.requested_by === ctx.user!.id,
-            };
-          }),
+          data: [
+            ...reversals.map((r) => {
+              const p = payments.find((x) => x.id === r.payment_id)!;
+              return {
+                id: r.id,
+                kind: "payment_cancellation",
+                reason: r.reason,
+                requestedBy: r.requested_by,
+                amountMinor: Number(p.amount_minor),
+                currency: p.currency,
+                label: receipts.find((x) => x.payment_id === p.id)?.number ?? null,
+                createdAt: r.created_at,
+                mine: r.requested_by === ctx.user!.id,
+              };
+            }),
+            ...discounts.map((d) => {
+              const inv = invoices.find((x) => x.id === d.invoice_id)!;
+              return {
+                id: d.id,
+                kind: "fee_reduction",
+                reason: d.reason,
+                requestedBy: d.requested_by,
+                amountMinor: Number(d.amount_minor),
+                currency: inv.currency,
+                label: inv.number,
+                createdAt: d.created_at,
+                mine: d.requested_by === ctx.user!.id,
+              };
+            }),
+            ...voids.map((v) => {
+              const inv = invoices.find((x) => x.id === v.invoice_id)!;
+              return {
+                id: v.id,
+                kind: "bill_cancellation",
+                reason: v.reason,
+                requestedBy: v.requested_by,
+                amountMinor: Number(inv.balance_minor),
+                currency: inv.currency,
+                label: inv.number,
+                createdAt: v.created_at,
+                mine: v.requested_by === ctx.user!.id,
+              };
+            }),
+          ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
         },
       };
     },
   }),
-  planned("post", "/invoices/:id/discounts", "fees", "discount.request", "Ask to reduce a fee (FIN-11)"),
-  planned(
-    "post",
-    "/invoices/:id/void-requests",
-    "fees",
-    "invoice.void.request",
-    "Ask to cancel a bill (FIN-12)",
-  ),
-  planned(
-    "post",
-    "/discounts/:id/approve",
-    "fees",
-    "discount.approve",
-    "Approve a fee reduction (FIN-11, SOD-01)",
-  ),
-  planned("post", "/discounts/:id/reject", "fees", "discount.approve", "Say no to a fee reduction"),
-  planned("post", "/reversals/:id/reject", "fees", "reversal.approve", "Say no to a payment cancellation"),
-  planned(
-    "post",
-    "/invoice-void-requests/:id/approve",
-    "fees",
-    "invoice.void.approve",
-    "Approve a bill cancellation (FIN-12)",
-  ),
-  planned(
-    "post",
-    "/invoice-void-requests/:id/reject",
-    "fees",
-    "invoice.void.approve",
-    "Say no to a bill cancellation",
-  ),
-  planned("get", "/finance/arrears", "fees", "finance.read", "Money owed by class and age (FIN-15)"),
-  planned(
-    "get",
-    "/finance/collections",
-    "fees",
-    "finance.read",
-    "Money collected by day, method and currency (13.3)",
-  ),
-  planned("get", "/day-closes", "fees", { anyOf: ["day.close", "finance.read"] }, "End-of-day count history"),
 ];

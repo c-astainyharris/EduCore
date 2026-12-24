@@ -206,6 +206,9 @@ interface Sheet {
   version: number;
   returnReason: string | null;
   schemeKind: string;
+  ratingScale: { code: string; label: string }[];
+  ratingItems: { key: string; label: string }[];
+  ratings: { studentId: string; itemKey: string; ratingCode: string | null; notAssessed: boolean }[];
   categories: { code: string; label?: string; weight?: number }[];
   assessments: { id: string; category: string; title: string; maxScore: number; givenOn: string | null }[];
   students: { id: string; name: string; admissionNumber: string }[];
@@ -218,6 +221,14 @@ interface Sheet {
   history: { action: string; at: string; reason: string | null }[];
   canEdit: boolean;
   canRelease: boolean;
+}
+
+interface PendingCorrection {
+  id: string;
+  reason: string;
+  changes: { cells?: unknown[]; ratings?: unknown[] };
+  createdAt: string;
+  mine: boolean;
 }
 
 const key = (a: string, s: string) => `${a}:${s}`;
@@ -235,23 +246,37 @@ const showCell = (c?: Sheet["cells"][number]) =>
 
 export function GradesheetPage() {
   const { id = "" } = useParams();
+  const { can } = useSession();
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["gradesheet", id], queryFn: () => api.get<Sheet>(`/gradesheets/${id}`) });
   const [values, setValues] = useState<Record<string, string>>({});
+  const [ratingValues, setRatingValues] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [confirm, setConfirm] = useState<"submit" | "release" | null>(null);
   const [returnOpen, setReturnOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [correcting, setCorrecting] = useState(false);
+  const [corrReason, setCorrReason] = useState("");
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const rkey = (studentId: string, itemKey: string) => `${studentId}:${itemKey}`;
 
   useEffect(() => {
     if (!q.data) return;
     const v: Record<string, string> = {};
     for (const c of q.data.cells) v[key(c.assessmentId, c.studentId)] = showCell(c);
     setValues(v);
+    const rv: Record<string, string> = {};
+    for (const r of q.data.ratings)
+      rv[rkey(r.studentId, r.itemKey)] = r.notAssessed ? "__na" : (r.ratingCode ?? "");
+    setRatingValues(rv);
     setDirty(false);
+    setCorrecting(false);
+    setCorrReason("");
   }, [q.data]);
 
   const bad = useMemo(() => {
@@ -271,6 +296,28 @@ export function GradesheetPage() {
   const save = useMutation({
     mutationFn: async () => {
       const s = q.data!;
+      if (s.type === "rating") {
+        const cells: {
+          studentId: string;
+          itemKey: string;
+          ratingCode?: string | null;
+          notAssessed?: boolean;
+        }[] = [];
+        for (const it of s.ratingItems)
+          for (const st of s.students) {
+            const v = ratingValues[rkey(st.id, it.key)] ?? "";
+            if (!v) continue;
+            cells.push(
+              v === "__na"
+                ? { studentId: st.id, itemKey: it.key, notAssessed: true }
+                : { studentId: st.id, itemKey: it.key, ratingCode: v },
+            );
+          }
+        return api.put<{ version: number }>(`/gradesheets/${id}/ratings`, {
+          version: s.version,
+          cells,
+        });
+      }
       const cells: {
         assessmentId: string;
         studentId: string;
@@ -311,6 +358,82 @@ export function GradesheetPage() {
     onError: onFail,
   });
 
+  // RES-06: corrections to a released sheet. The teacher asks; another approver decides.
+  const released = q.data?.status === "released";
+  const pending = useQuery({
+    queryKey: ["sheet-corrections", id],
+    queryFn: () => api.get<{ data: PendingCorrection[] }>(`/gradesheets/${id}/corrections`),
+    enabled: !!released && can("correction.approve"),
+  });
+  const requestCorrection = useMutation({
+    mutationFn: () => {
+      const s = q.data!;
+      const body: { reason: string; cells?: unknown[]; ratings?: unknown[] } = {
+        reason: corrReason,
+      };
+      if (s.type === "rating") {
+        const ratings: { studentId: string; itemKey: string; ratingCode?: string; notAssessed?: boolean }[] =
+          [];
+        for (const it of s.ratingItems)
+          for (const st of s.students) {
+            const orig = s.ratings.find((r) => r.studentId === st.id && r.itemKey === it.key);
+            const was = orig ? (orig.notAssessed ? "__na" : (orig.ratingCode ?? "")) : "";
+            const now = ratingValues[rkey(st.id, it.key)] ?? "";
+            if (now === was) continue;
+            ratings.push(
+              now === "__na" || !now
+                ? { studentId: st.id, itemKey: it.key, notAssessed: true }
+                : { studentId: st.id, itemKey: it.key, ratingCode: now },
+            );
+          }
+        if (ratings.length) body.ratings = ratings;
+      } else {
+        const cells: {
+          assessmentId: string;
+          studentId: string;
+          score: number | null;
+          flag: "absent" | "excused" | null;
+        }[] = [];
+        for (const a of s.assessments)
+          for (const st of s.students) {
+            const orig = s.cells.find((c) => c.assessmentId === a.id && c.studentId === st.id);
+            const p = parseCell(values[key(a.id, st.id)] ?? "");
+            const next = p === "empty" || p === "bad" ? { score: null, flag: null } : p;
+            const wasScore = orig?.score ?? null;
+            const wasFlag = orig?.flag ?? null;
+            if (next.score === wasScore && next.flag === wasFlag) continue;
+            cells.push({ assessmentId: a.id, studentId: st.id, ...next });
+          }
+        if (cells.length) body.cells = cells;
+      }
+      return api.post(`/gradesheets/${id}/corrections`, body);
+    },
+    onSuccess: async () => {
+      toast("success", t("grades.correctionSent"));
+      setCorrecting(false);
+      setCorrReason("");
+      setError(null);
+      await refresh();
+    },
+    onError: onFail,
+  });
+  const decide = useMutation({
+    mutationFn: (v: { id: string; decision: "approve" | "reject"; reason?: string }) =>
+      api.post(`/corrections/${v.id}/${v.decision}`, v.decision === "reject" ? { reason: v.reason } : {}),
+    onSuccess: async (_r, v) => {
+      toast(
+        "success",
+        t(v.decision === "approve" ? "grades.correctionApproved" : "grades.correctionRejected"),
+      );
+      setRejectId(null);
+      setRejectReason("");
+      await qc.invalidateQueries({ queryKey: ["sheet-corrections", id] });
+      await qc.invalidateQueries({ queryKey: ["gradesheets"] });
+      await refresh();
+    },
+    onError: onFail,
+  });
+
   const back = (
     <Link
       to="/gradesheets"
@@ -335,6 +458,9 @@ export function GradesheetPage() {
       </>
     );
   const s = q.data!;
+  const isRatingSheet = s.type === "rating";
+  const editable = s.canEdit || correcting;
+  const canAskCorrection = s.status === "released" && can("correction.request");
 
   return (
     <>
@@ -345,7 +471,7 @@ export function GradesheetPage() {
         action={
           <>
             <StatusBadge status={s.status} />
-            {s.canEdit ? (
+            {s.canEdit && !isRatingSheet ? (
               <Button
                 variant="secondary"
                 icon={<Plus className="h-4 w-4" aria-hidden />}
@@ -392,6 +518,31 @@ export function GradesheetPage() {
                 {t("action.releaseGrades")}
               </Button>
             ) : null}
+            {correcting ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setCorrecting(false);
+                    void refresh();
+                  }}
+                >
+                  {t("action.cancel")}
+                </Button>
+                <Button
+                  icon={<Send className="h-4 w-4" aria-hidden />}
+                  disabled={corrReason.trim().length < 10}
+                  loading={requestCorrection.isPending}
+                  onClick={() => requestCorrection.mutate()}
+                >
+                  {t("grades.sendCorrection")}
+                </Button>
+              </>
+            ) : canAskCorrection ? (
+              <Button variant="secondary" onClick={() => setCorrecting(true)}>
+                {t("grades.requestCorrection")}
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -407,9 +558,31 @@ export function GradesheetPage() {
           <Alert tone="danger">{error}</Alert>
         </div>
       ) : null}
-      {s.canEdit ? <p className="mb-3 text-sm text-ink-soft">{t("grades.cellHelp")}</p> : null}
+      {correcting ? (
+        <Card className="mb-4">
+          <CardBody>
+            <Field label={t("form.reason")} hint={t("grades.correctionReasonHint")} required>
+              {(p) => <Textarea {...p} value={corrReason} onChange={(e) => setCorrReason(e.target.value)} />}
+            </Field>
+          </CardBody>
+        </Card>
+      ) : null}
+      {s.canEdit || correcting ? (
+        <p className="mb-3 text-sm text-ink-soft">
+          {correcting ? t("grades.correctionHelp") : t("grades.cellHelp")}
+        </p>
+      ) : null}
       <Card className="overflow-hidden">
-        {s.assessments.length === 0 ? (
+        {isRatingSheet ? (
+          <RatingGrid
+            sheet={s}
+            values={ratingValues}
+            setValues={setRatingValues}
+            rkey={rkey}
+            editable={editable}
+            onChange={() => setDirty(true)}
+          />
+        ) : s.assessments.length === 0 ? (
           <EmptyState
             title={t("empty.tests")}
             action={
@@ -451,7 +624,7 @@ export function GradesheetPage() {
                             aria-label={`${st.name} – ${a.title}`}
                             className={`h-10 w-20 rounded-md border text-center tabular-nums ${bad.has(k) ? "border-danger bg-danger-soft" : "border-surface-strong"} disabled:bg-surface-muted`}
                             value={values[k] ?? ""}
-                            disabled={!s.canEdit}
+                            disabled={!editable}
                             inputMode="decimal"
                             onChange={(e) => {
                               setValues((v) => ({ ...v, [k]: e.target.value }));
@@ -484,7 +657,69 @@ export function GradesheetPage() {
           </CardBody>
         </Card>
       ) : null}
+      {released && can("correction.approve") && (pending.data?.data.length ?? 0) > 0 ? (
+        <Card className="mt-5">
+          <CardHeader title={t("grades.pendingCorrections")} />
+          <CardBody className="space-y-3">
+            {pending.data!.data.map((c) => {
+              const n = (c.changes.cells?.length ?? 0) + (c.changes.ratings?.length ?? 0);
+              return (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-surface-line p-3"
+                >
+                  <div className="text-sm">
+                    <p className="font-semibold">{c.reason}</p>
+                    <p className="text-ink-soft">
+                      {t("grades.correctionChanges", { n })}
+                      {c.mine ? ` · ${t("grades.ownRequest")}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setRejectId(c.id)}>
+                      {t("action.reject")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      loading={decide.isPending}
+                      onClick={() => decide.mutate({ id: c.id, decision: "approve" })}
+                    >
+                      {t("action.approve")}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardBody>
+        </Card>
+      ) : null}
       <AddTestDialog open={addOpen} onOpenChange={setAddOpen} sheet={s} onDone={() => void refresh()} />
+      <Dialog
+        open={rejectId !== null}
+        onOpenChange={(o) => !o && setRejectId(null)}
+        title={t("action.reject")}
+        description={t("grades.rejectHelp")}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRejectId(null)}>
+              {t("action.cancel")}
+            </Button>
+            <Button
+              disabled={rejectReason.trim().length < 10}
+              loading={decide.isPending}
+              onClick={() =>
+                rejectId && decide.mutate({ id: rejectId, decision: "reject", reason: rejectReason })
+              }
+            >
+              {t("action.reject")}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t("form.reason")} hint={t("form.reasonHint")} required>
+          {(p) => <Textarea {...p} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />}
+        </Field>
+      </Dialog>
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(o) => !o && setConfirm(null)}
@@ -606,5 +841,79 @@ function AddTestDialog({
         </Field>
       </div>
     </Dialog>
+  );
+}
+
+/** RES-10: Nursery and Kindergarten ratings — one select per skill item, words from the scale. */
+function RatingGrid({
+  sheet: s,
+  values,
+  setValues,
+  rkey,
+  editable,
+  onChange,
+}: {
+  sheet: Sheet;
+  values: Record<string, string>;
+  setValues: (fn: (v: Record<string, string>) => Record<string, string>) => void;
+  rkey: (studentId: string, itemKey: string) => string;
+  editable: boolean;
+  onChange: () => void;
+}) {
+  if (s.ratingItems.length === 0) return <EmptyState title={t("grades.noRatingItems")} />;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="table-head">
+          <tr>
+            <th scope="col" className="sticky left-0 z-10 bg-surface-muted px-4 py-3">
+              {t("students.name")}
+            </th>
+            {s.ratingItems.map((it) => (
+              <th key={it.key} scope="col" className="px-3 py-3 text-center">
+                {it.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-surface-line">
+          {s.students.map((st) => (
+            <tr key={st.id}>
+              <th
+                scope="row"
+                className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-2 text-left font-semibold"
+              >
+                {st.name}
+              </th>
+              {s.ratingItems.map((it) => {
+                const k = rkey(st.id, it.key);
+                return (
+                  <td key={it.key} className="px-2 py-1.5 text-center">
+                    <Select
+                      aria-label={`${st.name} – ${it.label}`}
+                      className="mx-auto h-10 w-32"
+                      value={values[k] ?? ""}
+                      disabled={!editable}
+                      onChange={(e) => {
+                        setValues((v) => ({ ...v, [k]: e.target.value }));
+                        onChange();
+                      }}
+                    >
+                      <option value="">{t("form.choose")}</option>
+                      {s.ratingScale.map((w) => (
+                        <option key={w.code} value={w.code}>
+                          {w.label}
+                        </option>
+                      ))}
+                      <option value="__na">{t("grades.notAssessed")}</option>
+                    </Select>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
