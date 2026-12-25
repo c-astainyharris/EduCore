@@ -4,7 +4,7 @@
 
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 24 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 205 routes are built; 3 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -144,14 +144,15 @@ Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 2
 | POST | `/report-cards/batch` | report_cards | report.read | yes | Make or update the report cards of a class; complete students only; old versions kept (RES-07, 11.6) |
 | GET | `/report-cards/:id` | report_cards | report.read | yes | One report card for printing, from its stored snapshot, with its versions (11.6) |
 | GET | `/broadsheets` | report_cards | report.read | yes | Grade list (broadsheet) of a class as an Excel file; the screen prints the PDF (RES-07) |
-| PUT | `/gradesheets/:id/ratings` | grades | grades.enter | planned | Save Nursery and Kindergarten ratings (RES-10) |
-| POST | `/gradesheets/:id/corrections` | grades | correction.request | planned | Ask to change released grades (RES-06) |
-| POST | `/corrections/:id/approve` | grades | correction.approve | planned | Approve a correction; new report card version (RES-06, SOD-01) |
-| POST | `/corrections/:id/reject` | grades | correction.approve | planned | Say no to a correction |
-| GET | `/students/:id/transfer-grades` | grades | transfer_grades.enter | planned | Grades from the old school (RES-11) |
-| POST | `/students/:id/transfer-grades` | grades | transfer_grades.enter | planned | Enter grades from the old school (RES-11) |
-| POST | `/transfer-grades/:id/approve` | grades | correction.approve | planned | Approve grades from the old school (RES-11, SOD-01) |
-| GET | `/students/:id/transcript` | transcripts | report.read | planned | Transcript for years recorded in EduCore (RES-07) |
+| PUT | `/gradesheets/:id/ratings` | grades | grades.enter | yes | Save Nursery and Kindergarten ratings; version must match (RES-10) |
+| POST | `/gradesheets/:id/corrections` | grades | correction.request | yes | Ask to change released grades; nothing changes until approved (RES-06) |
+| GET | `/gradesheets/:id/corrections` | grades | correction.approve | yes | Corrections waiting for a decision on this released sheet (RES-06) |
+| POST | `/corrections/:id/approve` | grades | correction.approve | yes | Approve a correction; the freeze trigger lets it through and results are rebuilt (RES-06, SOD-01) |
+| POST | `/corrections/:id/reject` | grades | correction.approve | yes | Say no to a correction; the grades stay as released (RES-06) |
+| GET | `/students/:id/transfer-grades` | grades | any of: transfer_grades.enter, correction.approve | yes | Marks from the old school, waiting and decided (RES-11) |
+| POST | `/students/:id/transfer-grades` | grades | transfer_grades.enter | yes | Enter marks from the old school; they wait for approval (RES-11) |
+| POST | `/transfer-grades/:id/approve` | grades | correction.approve | yes | Approve old-school marks; results, cards and the transcript pick them up (RES-11, SOD-01) |
+| GET | `/students/:id/transcript` | transcripts | report.read | yes | Transcript for the years recorded in EduCore (RES-07) |
 | GET | `/fee-structures` | fees | any of: fee.setup, finance.read, invoice.create | yes | Fee structures of the current year with their lines and how many bills each made (FIN-01) |
 | POST | `/fee-structures` | fees | fee.setup | yes | Make a fee structure for one class or a whole level, in one currency (FIN-01) |
 | PUT | `/fee-structures/:id` | fees | fee.setup | yes | Change a fee structure, only while no bills have been made from it (FIN-01) |
@@ -167,16 +168,16 @@ Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 2
 | POST | `/reversals/:id/approve` | fees | reversal.approve | yes | Approve a payment cancellation; never by the person who asked (FIN-09, SOD-01, 12.3) |
 | POST | `/day-closes` | fees | day.close | yes | End-of-day count for the signed-in recorder; differences need a note (FIN-14, SOD-03) |
 | GET | `/approvals` | core | any of: reversal.approve, discount.approve, invoice.void.approve, correction.approve, grades.release | yes | Everything waiting for approval in one list (13.2, 16.2) |
-| POST | `/invoices/:id/discounts` | fees | discount.request | planned | Ask to reduce a fee (FIN-11) |
-| POST | `/invoices/:id/void-requests` | fees | invoice.void.request | planned | Ask to cancel a bill (FIN-12) |
-| POST | `/discounts/:id/approve` | fees | discount.approve | planned | Approve a fee reduction (FIN-11, SOD-01) |
-| POST | `/discounts/:id/reject` | fees | discount.approve | planned | Say no to a fee reduction |
-| POST | `/reversals/:id/reject` | fees | reversal.approve | planned | Say no to a payment cancellation |
-| POST | `/invoice-void-requests/:id/approve` | fees | invoice.void.approve | planned | Approve a bill cancellation (FIN-12) |
-| POST | `/invoice-void-requests/:id/reject` | fees | invoice.void.approve | planned | Say no to a bill cancellation |
-| GET | `/finance/arrears` | fees | finance.read | planned | Money owed by class and age (FIN-15) |
-| GET | `/finance/collections` | fees | finance.read | planned | Money collected by day, method and currency (13.3) |
-| GET | `/day-closes` | fees | any of: day.close, finance.read | planned | End-of-day count history |
+| POST | `/invoices/:id/discounts` | fees | discount.request | yes | Ask to reduce what a bill charges; never more than what is still owed (FIN-11) |
+| POST | `/discounts/:id/approve` | fees | discount.approve | yes | Approve a fee reduction; the balance drops and the bill may become paid (FIN-11, SOD-01) |
+| POST | `/discounts/:id/reject` | fees | discount.approve | yes | Say no to a fee reduction, with a reason the requester can read |
+| POST | `/reversals/:id/reject` | fees | reversal.approve | yes | Say no to a payment cancellation, with a reason |
+| POST | `/invoices/:id/void-requests` | fees | invoice.void.request | yes | Ask to cancel a bill; a bill with money paid on it must have the payments cancelled first (FIN-12) |
+| POST | `/invoice-void-requests/:id/approve` | fees | invoice.void.approve | yes | Approve a bill cancellation; the bill leaves every statement and total (FIN-12, SOD-01) |
+| POST | `/invoice-void-requests/:id/reject` | fees | invoice.void.approve | yes | Say no to a bill cancellation, with a reason |
+| GET | `/finance/arrears` | fees | finance.read | yes | Money owed, by class and by how long each bill is past due (FIN-15) |
+| GET | `/finance/collections` | fees | finance.read | yes | Money collected, by day, method and currency; cancelled payments are left out (13.3) |
+| GET | `/day-closes` | fees | any of: day.close, finance.read | yes | End-of-day count history: who closed, what was expected and counted (FIN-14) |
 | GET | `/portal-accounts` | core | portal.manage | yes | Parents or students with their sign-in status, optionally for one class (13.6.3) |
 | POST | `/guardians/:id/portal-invite` | parent_portal | portal.manage | yes | Invite one parent: code by SMS and on a sign-in slip (PRT-01, PRT-02, PRT-04) |
 | POST | `/sections/:id/parent-invites` | parent_portal | portal.manage | yes | Invite every parent of a class who has no account yet; returns sign-in slips (PRT-01, PRT-04) |
@@ -195,7 +196,7 @@ Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 2
 | GET | `/portal/report-cards/:id` | portal | portal.report_cards.read | yes | One report card for printing at home; every opening is logged (PRT-09) |
 | GET | `/portal/receipts/:id/pdf` | portal | portal.fees.read | yes | A 5-minute download link for a receipt of the parent's own child; logged (PRT-09, D67) |
 | GET | `/portal/report-cards/:id/pdf` | portal | portal.report_cards.read | yes | A 5-minute download link for the child's report card PDF; logged (PRT-09, D59, D67) |
-| GET | `/portal/students/:id/messages` | portal | portal.messages.read | planned | School messages, last 90 days (13.6.2) |
+| GET | `/portal/students/:id/messages` | portal | portal.messages.read | yes | School messages for this student, last 90 days (13.6.2) |
 | GET | `/dashboard` | core | dashboard.read | yes | Which overview cards this user may see (13.2) |
 | GET | `/dashboard/:card` | core | dashboard.read | yes | One overview card; cards load independently (13.2) |
 | POST | `/exports` | core | data.export | planned | Full data export as a ZIP, built by the worker (EXP-01) |
@@ -203,8 +204,9 @@ Generated from the route registry by `pnpm docs:routes`. 182 routes are built; 2
 | GET | `/audit-logs` | core | audit.read | yes | Activity log with filters (AUD-04) |
 | GET | `/sms-messages` | sms_announcements | announcement.send | yes | Delivery list of recent SMS (COM-02) |
 | GET | `/sms-messages/:id` | sms_announcements | announcement.send | yes | One SMS and every state it went through, with the provider's words (COM-02, D66) |
-| POST | `/announcements/preview` | sms_announcements | announcement.send | planned | Recipients, parts and cost before sending (COM-01) |
-| POST | `/announcements` | sms_announcements | announcement.send | planned | Send an announcement after confirm (COM-01, COM-03) |
+| POST | `/announcements/preview` | sms_announcements | announcement.send | yes | Recipients, parts and cost before sending (COM-01) |
+| POST | `/announcements` | sms_announcements | announcement.send | yes | Send an announcement after confirm (COM-01, COM-03) |
+| GET | `/announcements` | sms_announcements | announcement.send | yes | Announcements sent, with how their SMS are doing (COM-01, COM-02) |
 | GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | yes | A 5-minute download link for the receipt PDF (FIN-07, D67) |
 | GET | `/report-cards/:id/pdf` | report_cards | report.read | yes | A 5-minute download link for one report card version's PDF (D59, D67) |
 | GET | `/support-grants` | core | support.grant | yes | The EduCore team's support requests for this school (PLAT-04) |

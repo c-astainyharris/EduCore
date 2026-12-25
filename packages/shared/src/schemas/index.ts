@@ -18,7 +18,16 @@ export const loginSchema = z
   .strict();
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const mfaSchema = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
+// A 6-digit security-app code, or one of the 8-character recovery codes (AUTH-09).
+// Spaces and dashes are ignored so a code can be typed the way it was written down.
+export const mfaSchema = z
+  .object({
+    code: z.preprocess(
+      (v) => (typeof v === "string" ? v.replace(/[\s-]/g, "") : v),
+      z.string().regex(/^\d{6}$|^[A-Za-z0-9]{8,10}$/),
+    ),
+  })
+  .strict();
 export const activeSchoolSchema = z.object({ schoolId: uuid }).strict();
 
 export const passwordSchema = z.string().min(10).max(200);
@@ -744,3 +753,26 @@ export const studentSearchSchema = z
     who: z.enum(["current", "all"]).default("current"),
   })
   .strict();
+
+/** COM-01: who an announcement SMS goes to. */
+export const announcementAudienceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }).strict(),
+  z.object({ kind: z.literal("class"), classId: uuid }).strict(),
+  z.object({ kind: z.literal("section"), sectionId: uuid }).strict(),
+  z.object({ kind: z.literal("students"), studentIds: z.array(uuid).min(1).max(200) }).strict(),
+]);
+export type AnnouncementAudience = z.infer<typeof announcementAudienceSchema>;
+
+const announcementFields = {
+  audience: announcementAudienceSchema,
+  /** COM-04: at most 3 SMS parts, so 459 characters or fewer. */
+  body: z.string().trim().min(1).max(459),
+};
+export const announcementPreviewSchema = z.object(announcementFields).strict();
+export type AnnouncementPreviewInput = z.infer<typeof announcementPreviewSchema>;
+
+/** COM-03: sending needs the sender's confirm after seeing the preview's recipients and cost. */
+export const announcementCreateSchema = z
+  .object({ ...announcementFields, confirm: z.literal(true) })
+  .strict();
+export type AnnouncementCreateInput = z.infer<typeof announcementCreateSchema>;

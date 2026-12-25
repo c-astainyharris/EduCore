@@ -177,12 +177,15 @@ async function run(
     throw new AppError("SESSION_EXPIRED");
   }
   const ctxUser = { id: user.id, fullName: user.full_name, isSuperAdmin: user.is_super_admin };
-  const idempotencyKey = def.idempotent ? requireIdempotencyKey(req) : null;
+  // The Idempotency-Key is checked with the other input validation (step 7), after every
+  // access check, so a missing key never hides a FORBIDDEN or SUPPORT_READ_ONLY answer.
+  const idemKey = () => (def.idempotent ? requireIdempotencyKey(req) : null);
 
   // ---- EduCore team routes: no school context ----
   if (def.permission === "super_admin" || def.feature === "platform") {
     if (!user.is_super_admin) throw new AppError("FORBIDDEN");
     if (!session.mfa_verified) throw new AppError("MFA_REQUIRED");
+    const idempotencyKey = idemKey();
     const input = validate(def, req);
     return services.db.$transaction(
       async (tx) => {
@@ -198,7 +201,11 @@ async function run(
       // ---- Step 2: user context ----
       await setContext(tx, { userId: user.id });
       if (def.permission === "signed_in" && !session.active_school_id) {
-        return invoke(def, { ...base, idempotencyKey, session, user: ctxUser, tx }, validate(def, req));
+        return invoke(
+          def,
+          { ...base, idempotencyKey: idemKey(), session, user: ctxUser, tx },
+          validate(def, req),
+        );
       }
       // PLAT-04: without an allowed support grant, school pages do not exist for a super-admin.
       if (!session.active_school_id) throw new AppError(user.is_super_admin ? "NOT_FOUND" : "FORBIDDEN");
@@ -207,8 +214,9 @@ async function run(
       const membership = await tx.schoolMemberships.findFirst({
         where: { school_id: session.active_school_id, user_id: user.id },
       });
+      // Support access is read-only (step 6b): writes are refused before any key check.
       if (!membership && user.is_super_admin)
-        return supportRequest(def, req, { ...base, idempotencyKey, session, user: ctxUser, tx });
+        return supportRequest(def, req, { ...base, session, user: ctxUser, tx });
       if (!membership || membership.status !== "active") {
         await services.sessions.revoke(session.id);
         throw new AppError("SESSION_EXPIRED");
@@ -224,7 +232,7 @@ async function run(
       const access = await loadAccess(tx, membership.id, services.now());
       const ctx: RequestCtx = {
         ...base,
-        idempotencyKey,
+        idempotencyKey: null,
         session,
         user: ctxUser,
         tx,
@@ -250,11 +258,12 @@ async function run(
       // ---- Step 6: permission ----
       checkRoutePermission(def, ctx, session);
 
-      // ---- Step 7: validate input ----
+      // ---- Step 7: validate input (the Idempotency-Key is part of it) ----
+      const idempotencyKey = idemKey();
       const input = validate(def, req);
 
       // ---- Steps 8–9: service, audit, jobs; commit on return ----
-      return invoke(def, ctx, input);
+      return invoke(def, { ...ctx, idempotencyKey }, input);
     },
     { timeout: TX_TIMEOUT_MS, maxWait: 5000 },
   );

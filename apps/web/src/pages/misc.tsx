@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldCheck } from "lucide-react";
+import { Megaphone, ShieldCheck } from "lucide-react";
 import { t, isWordKey } from "@/words";
+import type { Currency } from "@educore/shared";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
 import { NotReady, PageHeader } from "@/components/ui/page";
@@ -12,7 +13,8 @@ import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedbac
 import { StatusBadge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/table";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Textarea } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Money } from "@/components/ui/money";
 import { useToast } from "@/components/ui/toast";
 
 const word = (k: string) => (isWordKey(k) ? t(k) : k);
@@ -70,8 +72,216 @@ function SmsHistoryDialog({ id, onClose }: { id: string | null; onClose: () => v
   );
 }
 
+interface Announcement {
+  id: string;
+  audience: { kind: string; classId?: string; sectionId?: string; studentIds?: string[] };
+  body: string;
+  segments: number;
+  recipientCount: number;
+  costMinor: number;
+  sentByName: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+  delivery: Record<string, number>;
+}
+
+interface Level {
+  id: string;
+  name: string;
+  classes: {
+    id: string;
+    name: string;
+    sections: { id: string; name: string; label: string }[];
+  }[];
+}
+
+/** "Grade 7A" style labels for an announcement's audience, resolved through /levels. */
+function audienceLabel(a: Announcement["audience"], levels: Level[] | undefined): string {
+  if (a.kind === "all") return t("messages.audienceAll");
+  if (a.kind === "students") return t("messages.audienceStudents", { n: a.studentIds?.length ?? 0 });
+  for (const l of levels ?? [])
+    for (const c of l.classes) {
+      if (a.kind === "class" && c.id === a.classId) return c.name;
+      for (const s of c.sections) if (a.kind === "section" && s.id === a.sectionId) return s.label;
+    }
+  return a.kind === "class" ? t("messages.audienceClass") : t("messages.audienceSection");
+}
+
+/** COM-01/03: write the text, preview recipients/parts/cost, then confirm the send. */
+function AnnouncementDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [target, setTarget] = useState("all");
+  const [body, setBody] = useState("");
+  const [preview, setPreview] = useState<{
+    key: string;
+    data: {
+      recipients: number;
+      students: number;
+      parts: number;
+      costMinor: number;
+      currency: Currency;
+      pricePerPartMinor: number;
+    };
+  } | null>(null);
+  const idemKey = useRef(crypto.randomUUID());
+  const levels = useQuery({
+    queryKey: ["levels"],
+    queryFn: () => api.get<{ data: Level[] }>("/levels"),
+    enabled: open,
+  });
+  const audience =
+    target === "all"
+      ? ({ kind: "all" } as const)
+      : target.startsWith("c:")
+        ? ({ kind: "class", classId: target.slice(2) } as const)
+        : ({ kind: "section", sectionId: target.slice(2) } as const);
+  const inputKey = `${target}${body}`;
+  const previewOk = preview?.key === inputKey ? preview.data : null;
+  const parts = body.length <= 160 ? 1 : Math.ceil(body.length / 153);
+
+  const previewMut = useMutation({
+    mutationFn: () =>
+      api.post<{ data: NonNullable<typeof previewOk> }>("/announcements/preview", {
+        audience,
+        body,
+      }),
+    onSuccess: (r) => setPreview({ key: inputKey, data: r.data }),
+  });
+  const sendMut = useMutation({
+    mutationFn: () =>
+      api.post<{ data: { id: string } }>(
+        "/announcements",
+        { audience, body, confirm: true },
+        { idempotencyKey: idemKey.current },
+      ),
+    onSuccess: async () => {
+      toast("success", t("toast.announcementSent"));
+      onClose();
+      setBody("");
+      setPreview(null);
+      idemKey.current = crypto.randomUUID();
+      await qc.invalidateQueries({ queryKey: ["announcements"] });
+      await qc.invalidateQueries({ queryKey: ["sms"] });
+    },
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => (o ? undefined : onClose())}
+      title={t("messages.new")}
+      wide
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            loading={sendMut.isPending}
+            disabled={!previewOk || !body.trim()}
+            onClick={() => sendMut.mutate()}
+          >
+            {t("messages.sendNow")}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        {sendMut.error ? (
+          <Alert tone="danger">
+            {isApiError(sendMut.error) ? sendMut.error.message : t("error.INTERNAL")}
+          </Alert>
+        ) : null}
+        <Field label={t("messages.audience")} required>
+          {(p) => (
+            <Select {...p} value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="all">{t("messages.audienceAll")}</option>
+              {(levels.data?.data ?? []).map((l) =>
+                l.classes.map((c) => (
+                  <optgroup key={c.id} label={c.name}>
+                    <option value={`c:${c.id}`}>
+                      {t("messages.audienceClass")}: {c.name}
+                    </option>
+                    {c.sections.map((s) => (
+                      <option key={s.id} value={`s:${s.id}`}>
+                        {t("messages.audienceSection")}: {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )),
+              )}
+            </Select>
+          )}
+        </Field>
+        <Field label={t("messages.text")} hint={t("messages.textHint")} required>
+          {(p) => (
+            <Textarea
+              {...p}
+              maxLength={459}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder={t("messages.text")}
+            />
+          )}
+        </Field>
+        <p className="text-sm text-ink-soft">
+          {t("messages.parts", { n: parts })} · {body.length}/459
+        </p>
+        <div>
+          <Button
+            variant="secondary"
+            loading={previewMut.isPending}
+            disabled={!body.trim()}
+            onClick={() => {
+              setPreview(null);
+              previewMut.mutate();
+            }}
+          >
+            {t("messages.preview")}
+          </Button>
+        </div>
+        {previewMut.error ? (
+          <Alert tone="danger">
+            {isApiError(previewMut.error) ? previewMut.error.message : t("error.INTERNAL")}
+          </Alert>
+        ) : null}
+        {previewOk ? (
+          <Card>
+            <CardBody className="grid gap-2 text-sm">
+              <p>
+                <span className="font-semibold">{t("messages.recipients", { n: previewOk.recipients })}</span>
+                {" · "}
+                {t("messages.students", { n: previewOk.students })}
+                {" · "}
+                {t("messages.parts", { n: previewOk.parts })}
+              </p>
+              <p>
+                {t("messages.cost")}:{" "}
+                {previewOk.pricePerPartMinor > 0 ? (
+                  <Money
+                    amountMinor={previewOk.costMinor}
+                    currency={previewOk.currency}
+                    className="font-semibold"
+                  />
+                ) : (
+                  <span className="text-ink-soft">{t("messages.noPrice")}</span>
+                )}
+              </p>
+              <p className="text-ink-soft">{t("messages.sendHelp")}</p>
+            </CardBody>
+          </Card>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export function MessagesPage() {
   const [open, setOpen] = useState<string | null>(null);
+  const [compose, setCompose] = useState(false);
+  const { can } = useSession();
   const q = useQuery({
     queryKey: ["sms"],
     queryFn: () =>
@@ -86,41 +296,94 @@ export function MessagesPage() {
         }[];
       }>("/sms-messages"),
   });
+  const anns = useQuery({
+    queryKey: ["announcements"],
+    queryFn: () => api.get<{ data: Announcement[] }>("/announcements"),
+  });
+  const levels = useQuery({
+    queryKey: ["levels"],
+    queryFn: () => api.get<{ data: Level[] }>("/levels"),
+  });
   return (
     <>
-      <PageHeader title={t("nav.messages")} help={t("help.messages")} />
-      <Card>
-        {q.isLoading ? (
-          <Skeleton className="m-4 h-40" />
-        ) : q.error ? (
-          <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-        ) : q.data!.data.length === 0 ? (
-          <EmptyState title={t("empty.messages")} />
-        ) : (
-          <DataTable
-            rows={q.data!.data}
-            rowKey={(r) => r.id}
-            onRowClick={(r) => setOpen(r.id)}
-            mobileTitle={(r) => r.toPhone}
-            columns={[
-              {
-                key: "to",
-                header: t("messages.to"),
-                cell: (r) => <span className="font-mono text-xs">{r.toPhone}</span>,
-                hideOnMobile: true,
-              },
-              { key: "kind", header: t("messages.kind"), cell: (r) => word(`sms.kind_${r.kind}`) },
-              {
-                key: "when",
-                header: t("messages.when"),
-                cell: (r) => new Date(r.createdAt).toLocaleString(),
-              },
-              { key: "st", header: t("status.label"), cell: (r) => <StatusBadge status={r.status} /> },
-            ]}
-          />
-        )}
-      </Card>
+      <PageHeader
+        title={t("nav.messages")}
+        help={t("help.messages")}
+        action={
+          can("announcement.send") ? (
+            <Button icon={<Megaphone className="h-4 w-4" aria-hidden />} onClick={() => setCompose(true)}>
+              {t("messages.new")}
+            </Button>
+          ) : undefined
+        }
+      />
+      <div className="space-y-5">
+        <Card>
+          <CardHeader title={t("announcements.title")} />
+          {anns.isLoading ? (
+            <Skeleton className="m-4 h-24" />
+          ) : anns.error ? (
+            <ErrorState error={anns.error} onRetry={() => void anns.refetch()} />
+          ) : anns.data!.data.length === 0 ? (
+            <EmptyState title={t("announcements.empty")} />
+          ) : (
+            <ul className="divide-y divide-surface-line">
+              {anns.data!.data.map((a) => (
+                <li key={a.id} className="px-5 py-4">
+                  <p className="font-medium">{a.body}</p>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    {new Date(a.createdAt).toLocaleString()} · {audienceLabel(a.audience, levels.data?.data)}{" "}
+                    · {t("messages.recipients", { n: a.recipientCount })}
+                    {a.sentByName ? ` · ${a.sentByName}` : ""}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                    <Money amountMinor={a.costMinor} currency="USD" />
+                    {Object.entries(a.delivery).map(([st, n]) => (
+                      <span key={st} className="inline-flex items-center gap-1">
+                        <StatusBadge status={st} />
+                        <span className="tabular-nums text-ink-soft">×{n}</span>
+                      </span>
+                    ))}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card>
+          {q.isLoading ? (
+            <Skeleton className="m-4 h-40" />
+          ) : q.error ? (
+            <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+          ) : q.data!.data.length === 0 ? (
+            <EmptyState title={t("empty.messages")} />
+          ) : (
+            <DataTable
+              rows={q.data!.data}
+              rowKey={(r) => r.id}
+              onRowClick={(r) => setOpen(r.id)}
+              mobileTitle={(r) => r.toPhone}
+              columns={[
+                {
+                  key: "to",
+                  header: t("messages.to"),
+                  cell: (r) => <span className="font-mono text-xs">{r.toPhone}</span>,
+                  hideOnMobile: true,
+                },
+                { key: "kind", header: t("messages.kind"), cell: (r) => word(`sms.kind_${r.kind}`) },
+                {
+                  key: "when",
+                  header: t("messages.when"),
+                  cell: (r) => new Date(r.createdAt).toLocaleString(),
+                },
+                { key: "st", header: t("status.label"), cell: (r) => <StatusBadge status={r.status} /> },
+              ]}
+            />
+          )}
+        </Card>
+      </div>
       <SmsHistoryDialog id={open} onClose={() => setOpen(null)} />
+      <AnnouncementDialog open={compose} onClose={() => setCompose(false)} />
     </>
   );
 }
@@ -145,6 +408,7 @@ export function SettingsPage() {
   const [delay, setDelay] = useState(0);
   const [conductRows, setConductRows] = useState(true);
   const [rollDueBy, setRollDueBy] = useState("10:00");
+  const [smsPrice, setSmsPrice] = useState(0);
   const [reason, setReason] = useState("");
   useEffect(() => {
     const s = q.data?.settings;
@@ -155,6 +419,7 @@ export function SettingsPage() {
     setDelay(Number(s.portal_release_delay_hours ?? 0));
     setConductRows(s.report_card_conduct_rows !== false);
     setRollDueBy(String(s.roll_due_by ?? "10:00"));
+    setSmsPrice(Number(s.sms_price_per_part_minor ?? 0));
   }, [q.data]);
   const m = useMutation({
     mutationFn: () =>
@@ -165,6 +430,7 @@ export function SettingsPage() {
         portal_release_delay_hours: delay,
         report_card_conduct_rows: conductRows,
         roll_due_by: rollDueBy,
+        sms_price_per_part_minor: smsPrice,
         reason,
       }),
     onSuccess: async () => {
@@ -215,6 +481,20 @@ export function SettingsPage() {
                     disabled={!edit}
                     value={rollDueBy}
                     onChange={(e) => setRollDueBy(e.target.value)}
+                    className="max-w-[10rem]"
+                  />
+                )}
+              </Field>
+              <Field label={t("settings.smsPrice")} hint={t("settings.smsPriceHint")}>
+                {(p) => (
+                  <Input
+                    {...p}
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    disabled={!edit}
+                    value={smsPrice}
+                    onChange={(e) => setSmsPrice(Number(e.target.value))}
                     className="max-w-[10rem]"
                   />
                 )}

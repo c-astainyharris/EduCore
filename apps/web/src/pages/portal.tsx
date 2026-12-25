@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Printer } from "lucide-react";
 import type { ReportCardData } from "@educore/pdf/browser";
 import type { Currency } from "@educore/shared";
-import { t } from "@/words";
+import { t, isWordKey } from "@/words";
 import { api } from "@/services/api";
 import { useSession } from "@/services/session";
 import { PageHeader } from "@/components/ui/page";
@@ -93,7 +93,7 @@ export function PortalHomePage() {
   );
 }
 
-type Tab = "attendance" | "results" | "cards" | "fees";
+type Tab = "attendance" | "results" | "cards" | "fees" | "messages";
 
 export function PortalStudentPage() {
   const { id = "" } = useParams();
@@ -110,6 +110,8 @@ export function PortalStudentPage() {
   if (feature("grades")) tabs.push({ key: "results", label: t("nav.results") });
   if (feature("report_cards")) tabs.push({ key: "cards", label: t("nav.reportCards") });
   if (showFees) tabs.push({ key: "fees", label: t("nav.fees") });
+  if (feature("sms_announcements") || feature("sms_absence"))
+    tabs.push({ key: "messages", label: t("nav.messages") });
   const active = tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key;
   return (
     <>
@@ -134,6 +136,7 @@ export function PortalStudentPage() {
           {active === "results" ? <PortalResults id={id} /> : null}
           {active === "cards" ? <PortalCards id={id} /> : null}
           {active === "fees" ? <PortalFees id={id} /> : null}
+          {active === "messages" ? <PortalMessages id={id} /> : null}
         </Tabs>
       ) : (
         <Card>
@@ -265,6 +268,46 @@ function PortalCards({ id }: { id: string }) {
           pdfPath={`/portal/report-cards/${open}/pdf`}
         />
       ) : null}
+    </Card>
+  );
+}
+
+/** School messages for this child: texts the school sent to the parents, last 90 days (13.6.2). */
+function PortalMessages({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["portal-messages", id],
+    queryFn: () =>
+      api.get<{
+        data: { id: string; kind: string; body: string; status: string; at: string }[];
+      }>(`/portal/students/${id}/messages`),
+  });
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  if (!q.data!.data.length)
+    return (
+      <Card>
+        <EmptyState title={t("empty.messages")} />
+      </Card>
+    );
+  const kindLabel = (kind: string) => {
+    const k = `sms.kind_${kind}`;
+    return isWordKey(k) ? t(k) : kind;
+  };
+  return (
+    <Card>
+      <ul className="divide-y divide-surface-line">
+        {q.data!.data.map((m) => (
+          <li key={m.id} className="px-5 py-4">
+            <p className="text-sm text-ink-soft">
+              {new Date(m.at).toLocaleString()} · {kindLabel(m.kind)}
+            </p>
+            <p className="mt-1 whitespace-pre-line">{m.body}</p>
+            <p className="mt-1">
+              <StatusBadge status={m.status} />
+            </p>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

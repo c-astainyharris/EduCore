@@ -2,7 +2,7 @@
 // change roles, turn access off and on, and make school roles.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, KeyRound, Pencil, Plus, Power, Tag, UserPlus } from "lucide-react";
+import { Archive, KeyRound, Pencil, Plus, Power, ShieldX, Tag, UserPlus } from "lucide-react";
 import { DELEGABLE, displayPhone, PERMISSION_META, type Permission } from "@educore/shared";
 import { t, isWordKey } from "@/words";
 import { api, isApiError } from "@/services/api";
@@ -410,7 +410,7 @@ function StaffDialog({
   const qc = useQueryClient();
   const toast = useToast();
   const [ids, setIds] = useState<string[]>(staff.roles.map((r) => r.id));
-  const [confirm, setConfirm] = useState<"disable" | "enable" | "code" | null>(null);
+  const [confirm, setConfirm] = useState<"disable" | "enable" | "code" | "mfa" | null>(null);
   const done = async (msg: Parameters<typeof t>[0]) => {
     toast("success", t(msg));
     await qc.invalidateQueries({ queryKey: ["staff"] });
@@ -453,7 +453,16 @@ function StaffDialog({
     },
     onError: () => setConfirm(null),
   });
-  const error = saveRoles.error ?? access.error ?? code.error;
+  const mfaReset = useMutation({
+    mutationFn: () => api.post<{ hadMfa: boolean }>(`/staff/${staff.membershipId}/mfa-reset`),
+    onSuccess: async () => {
+      setConfirm(null);
+      await done("staff.mfaResetDone");
+      onClose();
+    },
+    onError: () => setConfirm(null),
+  });
+  const error = saveRoles.error ?? access.error ?? code.error ?? mfaReset.error;
   const active = staff.status === "active";
   return (
     <>
@@ -493,6 +502,13 @@ function StaffDialog({
                     {t("staff.newCode")}
                   </Button>
                   <Button
+                    variant="secondary"
+                    icon={<ShieldX className="h-4 w-4" aria-hidden />}
+                    onClick={() => setConfirm("mfa")}
+                  >
+                    {t("staff.mfaReset")}
+                  </Button>
+                  <Button
                     variant="danger"
                     icon={<Power className="h-4 w-4" aria-hidden />}
                     onClick={() => setConfirm("disable")}
@@ -521,18 +537,30 @@ function StaffDialog({
             ? t("staff.turnOffConfirm", { name: staff.name })
             : confirm === "enable"
               ? t("staff.turnOnConfirm", { name: staff.name })
-              : t("staff.newCodeConfirm", { name: staff.name })
+              : confirm === "mfa"
+                ? t("staff.mfaResetConfirm", { name: staff.name })
+                : t("staff.newCodeConfirm", { name: staff.name })
         }
         confirmLabel={
           confirm === "disable"
             ? t("staff.turnOff")
             : confirm === "enable"
               ? t("staff.turnOn")
-              : t("staff.newCode")
+              : confirm === "mfa"
+                ? t("staff.mfaReset")
+                : t("staff.newCode")
         }
         tone={confirm === "disable" ? "danger" : "primary"}
-        loading={access.isPending || code.isPending}
-        onConfirm={() => (confirm === "code" ? code.mutate() : confirm ? access.mutate(confirm) : undefined)}
+        loading={access.isPending || code.isPending || mfaReset.isPending}
+        onConfirm={() =>
+          confirm === "code"
+            ? code.mutate()
+            : confirm === "mfa"
+              ? mfaReset.mutate()
+              : confirm
+                ? access.mutate(confirm)
+                : undefined
+        }
       />
     </>
   );

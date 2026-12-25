@@ -28,6 +28,8 @@ const settingsSchema = z
       .string()
       .regex(/^\d{2}:\d{2}$/)
       .optional(),
+    /** COM-01: what the school pays per SMS part, in US cents; the announcement preview shows the cost. */
+    sms_price_per_part_minor: z.number().int().min(0).max(1_000_000).optional(),
     reason: z.string().trim().min(5).max(300),
   })
   .strict();

@@ -215,6 +215,32 @@ const mfa = route({
     if (session.mfa_verified) throw new AppError("INVALID_STATE");
     if ((await peek(db, `mfa-fail:${session.user_id}`, 15 * 60)) >= 10) throw new AppError("RATE_LIMITED");
     const user = await db.users.findUniqueOrThrow({ where: { id: session.user_id } });
+    // A recovery code is a one-time way in when the security app is lost (AUTH-09).
+    if (!/^\d{6}$/.test(body.code)) {
+      const row = await db.mfaRecoveryCodes.findFirst({
+        where: {
+          user_id: user.id,
+          code_hash: sha256(body.code, env.SESSION_PEPPER),
+          used_at: null,
+        },
+      });
+      if (!row) {
+        await hit(db, `mfa-fail:${session.user_id}`, 15 * 60);
+        throw new AppError("UNAUTHENTICATED");
+      }
+      await db.mfaRecoveryCodes.update({ where: { id: row.id }, data: { used_at: ctx.services.now() } });
+      await audit(
+        ctx,
+        { action: "auth.mfa_recovery", targetType: "user", targetId: user.id },
+        session.active_school_id ?? undefined,
+      );
+      const { token, session: next } = await sessions.rotate(session, {
+        state: "active",
+        mfa_verified: true,
+      });
+      ctx.setSessionCookie(token);
+      return { body: { ok: true, csrfToken: next.csrf_token } };
+    }
     if (!user.mfa_secret_enc) throw new AppError("MFA_REQUIRED");
     const secret = decryptSecret(user.mfa_secret_enc, [
       env.MFA_ENCRYPTION_KEY,

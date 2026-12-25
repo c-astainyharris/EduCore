@@ -137,6 +137,7 @@ async function school(
         invoice_prefix: "INV",
         students_see_fees: false,
         portal_release_delay_hours: 0,
+        sms_price_per_part_minor: 25,
       },
     },
   });

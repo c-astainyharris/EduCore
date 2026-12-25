@@ -236,4 +236,34 @@ export const staffRoutes: RouteDef[] = [
       };
     },
   }),
+  route({
+    method: "post",
+    path: "/staff/:id/mfa-reset",
+    feature: "core",
+    permission: "user.manage",
+    summary:
+      "Reset a staff member's security app and spare codes so they can set up a new one (AUTH-04, AUTH-09)",
+    handler: async (ctx, { params }) => {
+      const target = await loadTarget(ctx, idParam(params));
+      guardTarget(ctx, target);
+      // The EduCore team's own sign-in is not a school's to reset.
+      if (target.user.is_super_admin) throw new AppError("FORBIDDEN");
+      const hadMfa = target.user.mfa_enabled;
+      if (hadMfa) {
+        await ctx.tx.users.update({
+          where: { id: target.user.id },
+          data: { mfa_enabled: false, mfa_secret_enc: null },
+        });
+        await ctx.tx.mfaRecoveryCodes.deleteMany({ where: { user_id: target.user.id } });
+      }
+      await revokeSessionsHere(ctx, target.user.id);
+      await audit(ctx, {
+        action: "staff.mfa_reset",
+        targetType: "membership",
+        targetId: target.membership.id,
+        diff: { hadMfa },
+      });
+      return { body: { ok: true, hadMfa } };
+    },
+  }),
 ];

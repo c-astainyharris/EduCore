@@ -2,7 +2,7 @@
 import { isUsable, hasPermission, totalsByCurrency } from "@educore/shared";
 import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { viewableStudentIds } from "./access.js";
 import { portalAccountRoutes } from "./accounts.js";
 import { linkResult, receiptLink, reportCardLink } from "../files/links.js";
@@ -286,11 +286,66 @@ export const portalRoutes: RouteDef[] = [
       return linkResult(link);
     },
   }),
-  planned(
-    "get",
-    "/portal/students/:id/messages",
-    "portal",
-    "portal.messages.read",
-    "School messages, last 90 days (13.6.2)",
-  ),
+  route({
+    method: "get",
+    path: "/portal/students/:id/messages",
+    feature: "portal",
+    permission: "portal.messages.read",
+    summary: "School messages for this student, last 90 days (13.6.2)",
+    handler: async (ctx, { params }) => {
+      const id = await oneStudent(ctx, params);
+      const since = new Date(ctx.services.now().getTime() - 90 * 86_400_000);
+      // Messages about the student itself (absence SMS and announcements sent to one child)
+      // plus announcements that reached this guardian's phone for several of their children.
+      const links = await ctx.tx.studentGuardians.findMany({
+        where: { student_id: id, revoked_at: null, verified_at: { not: null } },
+        select: { guardian_id: true },
+      });
+      const guardians = links.length
+        ? await ctx.tx.guardians.findMany({
+            where: { id: { in: links.map((l) => l.guardian_id) } },
+            select: { phone: true },
+          })
+        : [];
+      const phones = guardians.map((g) => g.phone);
+      const rows = await ctx.tx.smsMessages.findMany({
+        where: {
+          created_at: { gte: since },
+          OR: [
+            { student_id: id },
+            ...(phones.length
+              ? [
+                  {
+                    announcement_id: { not: null },
+                    student_id: null,
+                    to_phone: { in: phones },
+                  },
+                ]
+              : []),
+          ],
+        },
+        orderBy: { created_at: "desc" },
+        take: 100,
+        select: {
+          id: true,
+          kind: true,
+          body: true,
+          status: true,
+          created_at: true,
+          sent_at: true,
+        },
+      });
+      return {
+        body: {
+          data: rows.map((m) => ({
+            id: m.id,
+            kind: m.kind,
+            body: m.body,
+            status: m.status,
+            at: m.sent_at ?? m.created_at,
+          })),
+        },
+      };
+    },
+  }),
 ];

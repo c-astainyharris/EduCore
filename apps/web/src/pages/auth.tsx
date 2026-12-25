@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, KeyRound, LogIn, School } from "lucide-react";
+import QRCode from "qrcode";
 import { t } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
@@ -169,15 +170,31 @@ export function SecurityCodePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [enroll, setEnroll] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [alreadyEnrolled, setAlreadyEnrolled] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    if (!enroll) return;
+    let live = true;
+    QRCode.toDataURL(enroll.otpauthUri, { margin: 1, width: 192 })
+      .then((url) => {
+        if (live) setQr(url);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [enroll]);
 
   const startEnroll = async () => {
     try {
       setEnroll(await api.post<{ secret: string; otpauthUri: string }>("/auth/mfa/enroll"));
     } catch (e) {
-      // Already set up: just ask for the code.
-      if (!(isApiError(e) && e.code === "INVALID_STATE"))
-        setError(isApiError(e) ? e.message : t("error.INTERNAL"));
+      // Already set up: say so instead of doing nothing.
+      if (isApiError(e) && e.code === "INVALID_STATE") setAlreadyEnrolled(true);
+      else setError(isApiError(e) ? e.message : t("error.INTERNAL"));
     }
   };
 
@@ -225,27 +242,63 @@ export function SecurityCodePage() {
     <AuthLayout title={t("auth.securityCode")} help={t("auth.securityCodeHelp")}>
       <form onSubmit={submit} className="space-y-4">
         {error ? <Alert tone="danger">{error}</Alert> : null}
+        {alreadyEnrolled ? <Alert tone="info">{t("auth.alreadyEnrolled")}</Alert> : null}
         {enroll ? (
           <Alert tone="info" title={t("auth.enrollTitle")}>
             <p>{t("auth.enrollHelp")}</p>
+            {qr ? (
+              <figure className="mt-2">
+                <img
+                  src={qr}
+                  alt={t("auth.enrollQr")}
+                  className="h-44 w-44 rounded-lg bg-white p-2"
+                />
+                <figcaption className="mt-1 text-xs text-slate-500">{t("auth.enrollQr")}</figcaption>
+              </figure>
+            ) : null}
+            <a
+              href={enroll.otpauthUri}
+              className="mt-2 inline-block text-sm font-medium text-brand-700 underline"
+            >
+              {t("auth.enrollLink")}
+            </a>
             <code className="mt-2 block break-all rounded bg-white px-2 py-1 font-mono text-xs">
               {enroll.secret}
             </code>
           </Alert>
         ) : null}
-        <Field label={t("auth.securityCode")} required>
+        <Field
+          label={t("auth.securityCode")}
+          required
+          hint={recoveryMode ? t("auth.recoveryCodeHint") : undefined}
+        >
           {(p) => (
             <Input
               {...p}
-              inputMode="numeric"
+              inputMode={recoveryMode ? "text" : "numeric"}
               autoComplete="one-time-code"
-              maxLength={6}
+              maxLength={recoveryMode ? 12 : 6}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              className="text-center text-2xl tracking-[0.5em]"
+              onChange={(e) =>
+                setCode(recoveryMode ? e.target.value : e.target.value.replace(/\D/g, ""))
+              }
+              className={
+                recoveryMode ? "font-mono" : "text-center text-2xl tracking-[0.5em]"
+              }
             />
           )}
         </Field>
+        <Button
+          type="button"
+          variant="link"
+          onClick={() => {
+            setRecoveryMode(!recoveryMode);
+            setCode("");
+            setError(null);
+          }}
+        >
+          {recoveryMode ? t("auth.useAppCode") : t("auth.useRecoveryCode")}
+        </Button>
         <Button
           type="submit"
           className="w-full"
@@ -255,7 +308,7 @@ export function SecurityCodePage() {
         >
           {t("action.next")}
         </Button>
-        {!enroll ? (
+        {!enroll && !alreadyEnrolled && !recoveryMode ? (
           <Button type="button" variant="link" onClick={startEnroll}>
             {t("auth.enrollStart")}
           </Button>
