@@ -12,16 +12,19 @@ import { createFileStore } from "@educore/storage";
 import { storeReceiptPdf } from "./processors/receipt.js";
 import { storeReportCardPdf } from "./processors/reportCard.js";
 import { expireFeatures, purgeExpired } from "./processors/maintenance.js";
+import { buildDataExport } from "./processors/export.js";
+import { processBillsBulk } from "./processors/bills.js";
+import { processImportRun } from "./processors/import.js";
 
 const QUEUES = [
   "sms.send",
   "pdf.receipt",
   "pdf.report-cards",
-  "bills.bulk",
-  "import.run",
   "export.run",
   "features.grace",
   "purge.expired",
+  "bills.bulk",
+  "import.run",
 ] as const;
 
 const env = z
@@ -130,12 +133,32 @@ async function main() {
     reportFailures("purge.expired", async () => log.info(await purgeExpired(db), "purge.expired")),
   );
 
-  // Jobs that are planned but not built yet: they fail loudly instead of pretending to work.
-  for (const q of ["bills.bulk", "import.run", "export.run"] as const) {
-    await boss.work(q, async () => {
-      throw new Error(`Job ${q} is not built yet (see docs/implementation-roadmap.md)`);
-    });
-  }
+  // EXP-01: the school's full data export as a ZIP of CSVs, kept as a generated file.
+  await boss.work<{ schoolId: string; exportId: string }>(
+    "export.run",
+    reportFailures("export.run", async ([job]) => {
+      const outcome = await buildDataExport(db, files, job!.data);
+      log.info({ exportId: job!.data.exportId, outcome }, "export.run");
+    }),
+  );
+
+  // Bulk bills worker processor
+  await boss.work<{ schoolId: string; feeStructureId: string; sectionId?: string; userId: string }>(
+    "bills.bulk",
+    reportFailures("bills.bulk", async ([job]) => {
+      const outcome = await processBillsBulk(db, job!.data);
+      log.info({ feeStructureId: job!.data.feeStructureId, outcome }, "bills.bulk");
+    }),
+  );
+
+  // Import run worker processor
+  await boss.work<{ schoolId: string; importId: string; userId: string }>(
+    "import.run",
+    reportFailures("import.run", async ([job]) => {
+      const outcome = await processImportRun(db, job!.data);
+      log.info({ importId: job!.data.importId, outcome }, "import.run");
+    }),
+  );
 
   await boss.schedule("features.grace", "15 2 * * *", null, { tz: "Africa/Monrovia" });
   await boss.schedule("purge.expired", "40 3 * * *", null, { tz: "Africa/Monrovia" });

@@ -7,11 +7,11 @@ export const QUEUES = {
   smsSend: "sms.send",
   pdfReceipt: "pdf.receipt",
   pdfReportCards: "pdf.report-cards",
-  billsBulk: "bills.bulk",
-  importRun: "import.run",
   exportRun: "export.run",
   featureGrace: "features.grace",
   purgeExpired: "purge.expired",
+  billsBulk: "bills.bulk",
+  importRun: "import.run",
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

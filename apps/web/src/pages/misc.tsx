@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   CalendarCheck,
   FileSpreadsheet,
   FileText,
@@ -140,6 +141,117 @@ function ReportLinkCard({
   );
 }
 
+interface DataExport {
+  id: string;
+  status: string;
+  requestedBy: string;
+  createdAt: string;
+  expiresAt: string | null;
+  downloadedAt: string | null;
+  error: string | null;
+}
+
+/** EXP-01/02: ask the worker for the school's full data ZIP, then download it once. */
+function DataExportCard() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["data-exports"],
+    queryFn: () => api.get<{ data: DataExport[] }>("/exports"),
+    refetchInterval: (query) =>
+      query.state.data?.data.some((e) => e.status === "queued") ? 4000 : false,
+  });
+  const request = useMutation({
+    mutationFn: () => api.post<{ data: { id: string; status: string } }>("/exports"),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["data-exports"] }),
+    onError: (e) => toast("danger", isApiError(e) ? e.message : t("error.INTERNAL")),
+  });
+  const getLink = useMutation({
+    mutationFn: (id: string) =>
+      api.get<{ ready: true; url: string; filename: string }>(`/exports/${id}/download`),
+    onSuccess: (a) => window.location.assign(a.url),
+    onError: (e) => {
+      toast("danger", isApiError(e) ? e.message : t("error.INTERNAL"));
+      void qc.invalidateQueries({ queryKey: ["data-exports"] });
+    },
+  });
+  const statusWord = (e: DataExport): Parameters<typeof t>[0] => {
+    if (e.status === "queued") return "reports.exportQueued";
+    if (e.status === "failed") return "reports.exportFailed";
+    if (e.downloadedAt) return "reports.exportDone";
+    if (e.expiresAt && new Date(e.expiresAt).getTime() <= Date.now()) return "reports.exportExpired";
+    return "reports.exportReady";
+  };
+  const downloadable = (e: DataExport) =>
+    e.status === "ready" && !e.downloadedAt && (!e.expiresAt || new Date(e.expiresAt) > new Date());
+  return (
+    <Card>
+      <CardHeader
+        icon={<Archive className="h-5 w-5" aria-hidden />}
+        title={t("reports.export")}
+        description={t("reports.exportHelp")}
+      />
+      <CardBody className="grid gap-3">
+        <div>
+          <Button
+            variant="secondary"
+            loading={request.isPending}
+            icon={<Archive className="h-4 w-4" aria-hidden />}
+            onClick={() => request.mutate()}
+          >
+            {t("reports.exportRequest")}
+          </Button>
+        </div>
+        {q.data && q.data.data.length === 0 ? (
+          <p className="text-sm text-ink-soft">{t("reports.exportNone")}</p>
+        ) : (
+          <DataTable
+            rows={q.data?.data ?? []}
+            rowKey={(e) => e.id}
+            columns={[
+              {
+                key: "when",
+                header: t("reports.colWhen"),
+                cell: (e) => new Date(e.createdAt).toLocaleString(),
+              },
+              {
+                key: "by",
+                header: t("reports.exportBy"),
+                cell: (e) => e.requestedBy,
+                hideOnMobile: true,
+              },
+              {
+                key: "status",
+                header: "",
+                cell: (e) => (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Badge variant={e.status === "failed" ? "danger" : "neutral"}>
+                      {t(statusWord(e))}
+                    </Badge>
+                    {downloadable(e) ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={getLink.isPending && getLink.variables === e.id}
+                        onClick={() => getLink.mutate(e.id)}
+                      >
+                        {t("reports.exportDownload")}
+                      </Button>
+                    ) : null}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
+        {(q.data?.data ?? []).some((e) => e.status === "queued") ? (
+          <p className="text-sm text-ink-soft">{t("reports.exportWorking")}</p>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
 function ActivityCard() {
   const q = useQuery({
     queryKey: ["audit-logs"],
@@ -202,6 +314,7 @@ export function ReportsPage() {
   const showAttendance = feature("attendance") && can("attendance.mark");
   const showMoney = feature("fees") && (can("finance.read") || can("day.close"));
   const showActivity = can("audit.read");
+  const showExport = can("data.export");
   return (
     <>
       <PageHeader title={t("nav.reports")} help={t("help.reports")} />
@@ -223,6 +336,7 @@ export function ReportsPage() {
             to="/fees/reports"
           />
         ) : null}
+        {showExport ? <DataExportCard /> : null}
         {showActivity ? <ActivityCard /> : null}
       </div>
     </>

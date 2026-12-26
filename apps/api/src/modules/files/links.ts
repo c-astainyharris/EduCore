@@ -35,6 +35,7 @@ const TYPE_OF: Record<string, FileType> = {
   "image/jpeg": "jpeg",
   "image/png": "png",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/zip": "zip",
 };
 
 /** A 5-minute link for a file of this school. Call only after the permission check. */

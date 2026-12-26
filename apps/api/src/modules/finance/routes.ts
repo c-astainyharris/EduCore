@@ -4,6 +4,7 @@ import { z } from "zod";
 import { allocatePayment, invoiceStatus } from "@educore/calc";
 import {
   CURRENCIES,
+  formatMoney,
   paymentCreateSchema,
   reasonSchema,
   uuidv7,
@@ -19,6 +20,7 @@ import { QUEUES } from "../../jobs/queue.js";
 import { remakeReceiptPdf } from "../files/links.js";
 import { nextCounter } from "../students/routes.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
+import { notifyPermission, notifyUsers } from "../notifications/notify.js";
 import { billRoutes } from "./bills.js";
 
 const DAYS_BACK = 3;
@@ -119,6 +121,18 @@ async function recordPayment(ctx: RequestCtx, body: z.infer<typeof paymentCreate
     diff: { amountMinor: body.amountMinor, currency: body.currency, method: body.method, receiptNumber },
   });
   await ctx.services.jobs.send(ctx.tx, QUEUES.pdfReceipt, { schoolId: ctx.school!.id, paymentId });
+  if (!cash)
+    // Mobile money and bank money waits for a second person to check it (FIN-05).
+    await notifyPermission(
+      ctx,
+      "payment.verify",
+      {
+        kind: "payment.to_check",
+        title: `Payment to check: ${receiptNumber} — ${formatMoney({ amountMinor: body.amountMinor, currency: body.currency })} (${body.method})`,
+        link: "/fees/checking",
+      },
+      ctx.user!.id,
+    );
   const invoices = await ctx.tx.invoices.findMany({
     where: { id: { in: allocations.map((a) => a.invoiceId) } },
     select: { id: true, number: true },
@@ -318,6 +332,16 @@ export const financeRoutes: RouteDef[] = [
         reason: body.reason ?? r.reason,
         selfApproved,
         diff: { lateCancellation: closed },
+      });
+      const receipt = await ctx.tx.receipts.findFirst({
+        where: { payment_id: payment.id },
+        select: { number: true },
+      });
+      await notifyUsers(ctx, [r.requested_by], {
+        kind: "reversal.decided",
+        title: `Payment cancellation approved: Receipt ${receipt?.number ?? payment.id.slice(0, 8)}`,
+        body: body.reason ?? r.reason,
+        link: "/fees/checking",
       });
       return { body: { status: "approved", selfApproved, lateCancellation: closed } };
     },

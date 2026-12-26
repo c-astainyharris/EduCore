@@ -95,4 +95,60 @@ describe("security-code recovery and reset (AUTH-04, AUTH-09)", () => {
       .send({});
     expect(enr.status).toBe(200);
   });
+
+  it("spare codes can be made again with the password; old ones stop working", async () => {
+    // Set the app up again (the previous test left it reset).
+    const t = await loginRaw(PHONES.teacherMath);
+    const enr = await t.agent
+      .post("/api/v1/auth/mfa/enroll")
+      .set("X-CSRF-Token", t.csrf)
+      .send({});
+    const first = await mfa(t.agent, t.csrf, totp(enr.body.secret));
+    expect(first.status).toBe(200);
+    const oldCodes = first.body.recoveryCodes as string[];
+    const csrf = first.body.csrfToken as string;
+    const authed = (path: string) => t.agent.get(path).set("X-CSRF-Token", csrf);
+
+    const status = await authed("/api/v1/auth/mfa/recovery-codes");
+    expect(status.status).toBe(200);
+    expect(status.body).toEqual({ enabled: true, unused: 10 });
+
+    // A wrong password makes nothing; the right one replaces every unused code.
+    const wrong = await t.agent
+      .post("/api/v1/auth/mfa/recovery-codes")
+      .set("X-CSRF-Token", csrf)
+      .send({ password: "not-the-password" });
+    expect(wrong.status).toBe(401);
+    const made = await t.agent
+      .post("/api/v1/auth/mfa/recovery-codes")
+      .set("X-CSRF-Token", csrf)
+      .send({ password: DEV_PASSWORD });
+    expect(made.status).toBe(200);
+    const newCodes = made.body.recoveryCodes as string[];
+    expect(newCodes).toHaveLength(10);
+    const viewed = await t.agent
+      .post("/api/v1/auth/mfa/recovery-codes/view")
+      .set("X-CSRF-Token", csrf)
+      .send({ password: DEV_PASSWORD });
+    expect(viewed.status).toBe(200);
+    expect(viewed.body.recoveryCodes).toEqual(newCodes);
+    expect(await authed("/api/v1/auth/mfa/recovery-codes").then((r) => r.body.unused)).toBe(10);
+    await logout(t.agent, csrf);
+
+    // An old code no longer signs in; a new one does.
+    const t2 = await loginRaw(PHONES.teacherMath);
+    const stale = await mfa(t2.agent, t2.csrf, oldCodes[0]!);
+    expect(stale.status).toBe(401);
+    await logout(t2.agent, t2.csrf).catch(() => undefined);
+
+    const t3 = await loginRaw(PHONES.teacherMath);
+    const fresh = await mfa(t3.agent, t3.csrf, newCodes[0]!);
+    expect(fresh.status).toBe(200);
+    await logout(t3.agent, fresh.body.csrfToken);
+
+    // Leave the account without MFA for the test files that run after this one.
+    const owner = await signIn(PHONES.owner);
+    const mid = await membershipOf(PHONES.teacherMath);
+    expect((await owner.post(`/staff/${mid}/mfa-reset`)).status).toBe(200);
+  });
 });

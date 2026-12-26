@@ -26,6 +26,7 @@ import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
+import { notifyUsers } from "../notifications/notify.js";
 import { classReportRoutes } from "./classReports.js";
 import { promotionRoutes } from "./promotions.js";
 import { broadsheetXlsx, buildResults, refreshSemesterAndYear, resultsQuery } from "./results.js";
@@ -68,6 +69,18 @@ export async function roster(ctx: RequestCtx, sectionId: string) {
     orderBy: [{ last_name: "asc" }, { first_name: "asc" }],
     select: { id: true, first_name: true, last_name: true, admission_number: true },
   });
+}
+
+/** "MATH · Grade 7 A" for notices and messages. */
+export async function sheetLabel(ctx: RequestCtx, gs: Gradesheet): Promise<string> {
+  const [subject, section] = await Promise.all([
+    ctx.tx.subjects.findUnique({ where: { id: gs.subject_id }, select: { name: true } }),
+    ctx.tx.sections.findUnique({ where: { id: gs.section_id }, select: { name: true, class_id: true } }),
+  ]);
+  const cls = section
+    ? await ctx.tx.classes.findUnique({ where: { id: section.class_id }, select: { name: true } })
+    : null;
+  return [subject?.name, cls?.name, section?.name].filter(Boolean).join(" · ");
 }
 
 export async function event(
@@ -421,6 +434,12 @@ export const gradesRoutes: RouteDef[] = [
         targetId: gs.id,
         reason: body.reason,
       });
+      await notifyUsers(ctx, [gs.teacher_user_id], {
+        kind: "gradesheet.returned",
+        title: `Gradesheet sent back: ${await sheetLabel(ctx, gs)}`,
+        body: body.reason,
+        link: `/gradesheets/${gs.id}`,
+      });
       return { body: { status: "returned" } };
     },
   }),
@@ -659,6 +678,11 @@ async function releaseSheet(ctx: RequestCtx, gs: Gradesheet, reason: string | nu
     targetId: gs.id,
     reason,
     selfApproved,
+  });
+  await notifyUsers(ctx, [gs.teacher_user_id], {
+    kind: "gradesheet.released",
+    title: `Grades released: ${await sheetLabel(ctx, gs)}`,
+    link: `/gradesheets/${gs.id}`,
   });
   return selfApproved;
 }

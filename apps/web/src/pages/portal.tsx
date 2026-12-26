@@ -34,6 +34,16 @@ export function PortalHomePage() {
     queryKey: ["portal-students"],
     queryFn: () => api.get<{ data: Child[] }>("/portal/students"),
   });
+  const start = new Date().toISOString().slice(0, 10);
+  const endDate = new Date();
+  endDate.setDate(endDate.getDate() + 30);
+  const calendar = useQuery({
+    queryKey: ["portal-calendar", start],
+    queryFn: () =>
+      api.get<{ data: { id: string; title: string; startDate: string; endDate: string; category: string }[] }>(
+        `/calendar/events?startDate=${start}&endDate=${endDate.toISOString().slice(0, 10)}`,
+      ),
+  });
   const isParent = me?.portalRole === "parent";
   return (
     <>
@@ -50,9 +60,25 @@ export function PortalHomePage() {
           <EmptyState title={t("empty.children")} />
         </Card>
       ) : (
-        <ul className="space-y-3">
-          {q.data!.data.map((c) => (
-            <li key={c.id}>
+        <>
+          {calendar.data?.data.length ? (
+            <Card className="mb-5">
+              <CardBody>
+                <p className="mb-3 font-semibold">Upcoming school events</p>
+                <ul className="divide-y divide-surface-line">
+                  {calendar.data.data.slice(0, 5).map((event) => (
+                    <li key={event.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                      <span className="font-medium">{event.title}</span>
+                      <span className="shrink-0 text-ink-soft">{event.startDate}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardBody>
+            </Card>
+          ) : null}
+          <ul className="space-y-3">
+            {q.data!.data.map((c) => (
+              <li key={c.id}>
               <Link
                 to={`/p/students/${c.id}`}
                 className="card flex items-center gap-4 p-5 hover:border-brand"
@@ -85,9 +111,10 @@ export function PortalHomePage() {
                 </span>
                 <ChevronRight className="h-5 w-5 text-ink-faint" aria-hidden />
               </Link>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </>
   );

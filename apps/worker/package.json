@@ -19,6 +19,7 @@
     "@educore/storage": "workspace:*",
     "@opentelemetry/api": "1.10.0",
     "dotenv": "17.4.2",
+    "jszip": "3.10.1",
     "pg-boss": "12.42.0",
     "pino": "10.4.0",
     "zod": "3.25.76"

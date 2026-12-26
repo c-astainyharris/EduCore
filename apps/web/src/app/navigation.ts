@@ -53,6 +53,7 @@ export const SCHOOL_NAV: NavGroup[] = [
     word: "nav.groupSchool",
     items: [
       { word: "nav.overview", to: "/", icon: LayoutDashboard, anyOf: ["dashboard.read"] },
+      { word: "nav.calendar", to: "/calendar", icon: CalendarRange, anyOf: ["dashboard.read", "academic.setup"] },
       { word: "nav.students", to: "/students", icon: Users, anyOf: ["student.read"] },
       { word: "nav.admissions", to: "/admissions", icon: UserPlus, anyOf: ["admission.manage"] },
       {
@@ -73,6 +74,14 @@ export const SCHOOL_NAV: NavGroup[] = [
           "correction.approve",
           "grades.release",
         ],
+      },
+      { word: "nav.reports", to: "/reports", icon: Download, anyOf: ["finance.read", "report.read", "audit.read", "student.read"] },
+      {
+        word: "nav.messages",
+        to: "/messages",
+        icon: MessageSquare,
+        anyOf: ["announcement.send"],
+        feature: "sms_announcements",
       },
     ],
   },
@@ -170,20 +179,11 @@ export const SCHOOL_NAV: NavGroup[] = [
         anyOf: ["finance.read", "day.close"],
         feature: "fees",
       },
-      {
-        word: "nav.messages",
-        to: "/messages",
-        icon: MessageSquare,
-        anyOf: ["announcement.send"],
-        feature: "sms_announcements",
-      },
-      {
-        word: "nav.reports",
-        to: "/reports",
-        icon: Download,
-        anyOf: ["finance.read", "report.read", "audit.read", "student.read"],
-      },
     ],
+  },
+  {
+    word: "nav.groupPeople",
+    items: [{ word: "nav.staffRoles", to: "/staff", icon: UserCog, anyOf: ["user.manage"] }],
   },
   {
     word: "nav.groupSetup",
@@ -192,7 +192,6 @@ export const SCHOOL_NAV: NavGroup[] = [
       { word: "nav.levelsClasses", to: "/setup/levels", icon: Layers, anyOf: ["academic.setup"] },
       { word: "nav.yearStart", to: "/setup/year-start", icon: Rocket, anyOf: ["enrollment.manage"] },
       { word: "nav.subjects", to: "/setup/subjects", icon: BookOpen, anyOf: ["academic.setup"] },
-      { word: "nav.staffRoles", to: "/staff", icon: UserCog, anyOf: ["user.manage"] },
       { word: "nav.settings", to: "/settings", icon: Settings, anyOf: ["school.settings.manage"] },
       { word: "nav.branding", to: "/setup/branding", icon: Palette, anyOf: ["school.settings.manage"] },
       { word: "nav.plan", to: "/plan", icon: Package, anyOf: ["plan.read"] },
@@ -215,4 +214,17 @@ export function filterNav(
       ),
     }))
     .filter((g) => g.items.length > 0);
+}
+
+/** The nav item a path belongs to (longest match), for the top bar's section label. */
+export function activeNav(groups: NavGroup[], pathname: string) {
+  // A class's own page lives under /setup/classes but belongs to "Levels & classes".
+  const p = pathname.startsWith("/setup/classes") ? "/setup/levels" : pathname;
+  let best: { group: NavGroup; item: NavItem } | null = null;
+  for (const group of groups)
+    for (const item of group.items) {
+      const hit = item.to === "/" ? p === "/" : p === item.to || p.startsWith(`${item.to}/`);
+      if (hit && (!best || item.to.length > best.item.to.length)) best = { group, item };
+    }
+  return best;
 }

@@ -36,6 +36,7 @@ import { BillsPage, CheckingPage, FeeSetupPage } from "@/pages/bills";
 import { FinanceReportsPage } from "@/pages/financeReports";
 import { PortalHomePage, PortalStudentPage } from "@/pages/portal";
 import { AccountPage } from "@/pages/account";
+import { CalendarPage } from "@/pages/CalendarPage";
 import { SupportAccessPage } from "@/pages/supportAccess";
 import { BrandingPage } from "@/pages/branding";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -122,6 +123,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<OverviewPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route
           path="students"
           element={

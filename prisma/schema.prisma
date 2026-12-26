@@ -399,6 +399,30 @@ model CalendarDaysOff {
   @@map("calendar_days_off")
 }
 
+model CalendarEvents {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  title String @db.VarChar(255)
+  description String?
+  category String @default("general") @db.VarChar(50)
+  start_date DateTime @db.Date
+  end_date DateTime @db.Date
+  start_time DateTime? @db.Time(6)
+  end_time DateTime? @db.Time(6)
+  location String? @db.VarChar(255)
+  all_day Boolean @default(false)
+  is_public Boolean @default(true)
+  audience String? @db.VarChar(50)
+  class_id String? @db.Uuid
+  section_id String? @db.Uuid
+  recurrence_rule String? @db.VarChar(20)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@unique([school_id, id])
+  @@map("calendar_events")
+}
+
 model ClassSubjects {
   id String @id @db.Uuid
   school_id String @db.Uuid
@@ -491,6 +515,22 @@ model DataExportLogs {
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   @@unique([school_id, id])
   @@map("data_export_logs")
+}
+
+model DataExports {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  requested_by String @db.Uuid
+  status String @default("queued")
+  file_id String? @db.Uuid
+  error String?
+  expires_at DateTime? @db.Timestamptz(6)
+  downloaded_at DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@unique([school_id, id])
+  @@map("data_exports")
 }
 
 model DayCloseLines {
@@ -839,11 +879,28 @@ model MfaRecoveryCodes {
   id String @id @db.Uuid
   user_id String @db.Uuid
   code_hash String @db.VarChar(64)
+  code_enc String? @db.Text
   used_at DateTime? @db.Timestamptz(6)
   created_at DateTime @default(now()) @db.Timestamptz(6)
   created_by String? @db.Uuid
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   @@map("mfa_recovery_codes")
+}
+
+model Notices {
+  id String @id @db.Uuid
+  school_id String @db.Uuid
+  user_id String @db.Uuid
+  kind String
+  title String
+  body String?
+  link String?
+  read_at DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  created_by String? @db.Uuid
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  @@unique([school_id, id])
+  @@map("notices")
 }
 
 model OpsStatus {

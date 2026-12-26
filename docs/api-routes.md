@@ -4,7 +4,7 @@
 
 # API route catalogue
 
-Generated from the route registry by `pnpm docs:routes`. 205 routes are built; 3 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
+Generated from the route registry by `pnpm docs:routes`. 214 routes are built; 1 are planned and answer **501 NOT_IMPLEMENTED** after every access check.
 
 | Method | Path (/api/v1) | Feature | Permission | Built | What it does |
 |---|---|---|---|---|---|
@@ -59,6 +59,7 @@ Generated from the route registry by `pnpm docs:routes`. 205 routes are built; 3
 | POST | `/staff/:id/disable` | core | user.manage | yes | Turn off a staff member's access to this school and sign them out (STF-07) |
 | POST | `/staff/:id/enable` | core | user.manage | yes | Turn a staff member's access back on (STF-07) |
 | POST | `/staff/:id/reset-code` | core | user.manage | yes | Give a staff member a new one-time code to set a password (AUTH-07, STF-02) |
+| POST | `/staff/:id/mfa-reset` | core | user.manage | yes | Reset a staff member's security app and spare codes so they can set up a new one (AUTH-04, AUTH-09) |
 | POST | `/classes` | core | academic.setup | yes | Add a class to a level, with its sections (SCH-03) |
 | PATCH | `/classes/:id` | core | academic.setup | yes | Rename a class, mark it as the last class, or set the class students move up to (SCH-03, 9.4) |
 | POST | `/classes/:id/archive` | core | academic.setup | yes | Stop using a class; only when no student is in it now. Its history stays (SCH-03) |
@@ -199,14 +200,20 @@ Generated from the route registry by `pnpm docs:routes`. 205 routes are built; 3
 | GET | `/portal/students/:id/messages` | portal | portal.messages.read | yes | School messages for this student, last 90 days (13.6.2) |
 | GET | `/dashboard` | core | dashboard.read | yes | Which overview cards this user may see (13.2) |
 | GET | `/dashboard/:card` | core | dashboard.read | yes | One overview card; cards load independently (13.2) |
-| POST | `/exports` | core | data.export | planned | Full data export as a ZIP, built by the worker (EXP-01) |
-| GET | `/exports/:id` | core | data.export | planned | Download an export: 24 hours, single use, MFA (EXP-02) |
+| GET | `/reports/class-list` | core | student.read | yes | Class list of one section or a whole class: names, admission numbers, sex, primary guardian; Excel or CSV (REP) |
+| GET | `/exports` | core | data.export | yes | Recent full data exports and their status (EXP-01) |
+| POST | `/exports` | core | data.export | yes | Ask the worker for a full data export ZIP (EXP-01) |
+| GET | `/exports/:id` | core | data.export | yes | One export's status, for polling while the worker builds it (EXP-01) |
+| GET | `/exports/:id/download` | core | data.export | yes | A 5-minute link for the export ZIP: 24 hours, single use, MFA (EXP-02) |
 | GET | `/audit-logs` | core | audit.read | yes | Activity log with filters (AUD-04) |
 | GET | `/sms-messages` | sms_announcements | announcement.send | yes | Delivery list of recent SMS (COM-02) |
 | GET | `/sms-messages/:id` | sms_announcements | announcement.send | yes | One SMS and every state it went through, with the provider's words (COM-02, D66) |
 | POST | `/announcements/preview` | sms_announcements | announcement.send | yes | Recipients, parts and cost before sending (COM-01) |
 | POST | `/announcements` | sms_announcements | announcement.send | yes | Send an announcement after confirm (COM-01, COM-03) |
 | GET | `/announcements` | sms_announcements | announcement.send | yes | Announcements sent, with how their SMS are doing (COM-01, COM-02) |
+| GET | `/notices` | core | dashboard.read | yes | My notices, newest first, with the unread count |
+| POST | `/notices/:id/read` | core | dashboard.read | yes | Mark one of my notices as read |
+| POST | `/notices/read-all` | core | dashboard.read | yes | Mark all my notices as read |
 | GET | `/receipts/:id/pdf` | fees | any of: finance.read, payment.record | yes | A 5-minute download link for the receipt PDF (FIN-07, D67) |
 | GET | `/report-cards/:id/pdf` | report_cards | report.read | yes | A 5-minute download link for one report card version's PDF (D59, D67) |
 | GET | `/support-grants` | core | support.grant | yes | The EduCore team's support requests for this school (PLAT-04) |

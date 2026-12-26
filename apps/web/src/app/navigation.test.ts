@@ -7,7 +7,7 @@ import {
   type FeatureCode,
   type Permission,
 } from "@educore/shared";
-import { filterNav, SCHOOL_NAV } from "./navigation";
+import { activeNav, filterNav, SCHOOL_NAV } from "./navigation";
 
 const navFor = (roles: string[], off: FeatureCode[] = []) => {
   const set = resolvePermissions(BUILTIN_ROLES.filter((r) => roles.includes(r.code)));
@@ -39,5 +39,29 @@ describe("role-aware navigation", () => {
   });
   it("features that are off are hidden", () => {
     expect(navFor(["principal"], ["attendance"])).not.toContain("/attendance");
+  });
+});
+
+describe("activeNav", () => {
+  const groups = filterNav(
+    SCHOOL_NAV,
+    () => true,
+    () => true,
+  );
+  const at = (path: string) => activeNav(groups, path)?.item.to;
+  it("picks the longest match, so sub-pages light one item only", () => {
+    expect(at("/fees/checking")).toBe("/fees/checking");
+    expect(at("/fees/reports")).toBe("/fees/reports");
+    expect(at("/fees")).toBe("/fees");
+  });
+  it("detail pages keep their section lit", () => {
+    expect(at("/students/abc-123")).toBe("/students");
+    expect(at("/students/new")).toBe("/students");
+    expect(at("/setup/classes/abc")).toBe("/setup/levels");
+    expect(at("/")).toBe("/");
+  });
+  it("pages outside the menu match nothing", () => {
+    expect(at("/account")).toBeUndefined();
+    expect(at("/choose-school")).toBeUndefined();
   });
 });

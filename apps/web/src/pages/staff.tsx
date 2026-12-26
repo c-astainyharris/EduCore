@@ -1,6 +1,7 @@
 // Staff and roles (STF-01..07, D54): add people by phone, give one-time set-up codes,
 // change roles, turn access off and on, and make school roles.
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, KeyRound, Pencil, Plus, Power, ShieldX, Tag, UserPlus } from "lucide-react";
 import { DELEGABLE, displayPhone, PERMISSION_META, type Permission } from "@educore/shared";
@@ -71,6 +72,9 @@ export function StaffPage() {
   const { can, feature, me } = useSession();
   const isOwner = !!me?.roles.includes("owner");
   const staff = useQuery({ queryKey: ["staff"], queryFn: () => api.get<{ data: Staff[] }>("/staff") });
+  // ?q= from the top-bar search narrows the list to matching names.
+  const [params] = useSearchParams();
+  const staffQuery = (params.get("q") ?? "").trim().toLowerCase();
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<{ data: Role[] }>("/roles") });
   const [roleOpen, setRoleOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -127,7 +131,14 @@ export function StaffPage() {
             <ErrorState error={staff.error} onRetry={() => void staff.refetch()} />
           ) : (
             <DataTable
-              rows={staff.data!.data.filter((s) => !s.portalOnly)}
+              rows={staff.data!.data
+                .filter((s) => !s.portalOnly)
+                .filter(
+                  (s) =>
+                    !staffQuery ||
+                    s.name.toLowerCase().includes(staffQuery) ||
+                    s.roles.some((r) => r.name.toLowerCase().includes(staffQuery)),
+                )}
               rowKey={(r) => r.membershipId}
               onRowClick={setEditing}
               mobileTitle={(r) => r.name}

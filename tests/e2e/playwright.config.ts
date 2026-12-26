@@ -19,7 +19,7 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testIgnore: /phone\.spec\.ts/,
+      testIgnore: /phone\.spec\.ts|tablet\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
@@ -29,6 +29,11 @@ export default defineConfig({
       name: "phone",
       use: { ...devices["Pixel 5"], ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) },
       testMatch: /phone\.spec\.ts/,
+    },
+    {
+      name: "tablet",
+      use: { ...devices["iPad Pro"], ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}) },
+      testMatch: /tablet\.spec\.ts/,
     },
   ],
 });

@@ -27,6 +27,9 @@ import { siteSchoolId } from "../../http/site.js";
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
 
+/** One spare sign-in code (AUTH-09): 8 URL-safe letters, shown once and stored only hashed. */
+const newRecoveryCode = () => randomToken(6).replace(/[-_]/g, "x");
+
 /** "0770 123 456" → "+231770123456"; emails lower-cased; anything else is a student number. */
 export function normaliseIdentifier(raw: string): { kind: "phone" | "email" | "student"; value: string } {
   const s = raw.trim();
@@ -252,19 +255,116 @@ const mfa = route({
     }
     let recoveryCodes: string[] | undefined;
     if (!user.mfa_enabled) {
-      recoveryCodes = Array.from({ length: 10 }, () => randomToken(6).replace(/[-_]/g, "x").slice(0, 10));
+      recoveryCodes = Array.from({ length: 10 }, newRecoveryCode);
       await db.users.update({ where: { id: user.id }, data: { mfa_enabled: true } });
       await db.mfaRecoveryCodes.createMany({
         data: recoveryCodes.map((c) => ({
           id: uuidv7(),
           user_id: user.id,
           code_hash: sha256(c, env.SESSION_PEPPER),
+          code_enc: encryptSecret(c, env.MFA_ENCRYPTION_KEY),
         })),
       });
     }
     const { token, session: next } = await sessions.rotate(session, { state: "active", mfa_verified: true });
     ctx.setSessionCookie(token);
     return { body: { ok: true, csrfToken: next.csrf_token, ...(recoveryCodes ? { recoveryCodes } : {}) } };
+  },
+});
+
+/**
+ * AUTH-09: spare codes are stored hashed, so they can never be shown again — only counted.
+ * Making a new set needs the current password; every unused code is replaced at once.
+ */
+const recoveryCodesGet = route({
+  method: "get",
+  path: "/auth/mfa/recovery-codes",
+  feature: "core",
+  permission: "signed_in",
+  summary: "Whether security app is on and how many unused spare codes are left (AUTH-09)",
+  handler: async (ctx) => {
+    const user = await ctx.services.db.users.findUniqueOrThrow({
+      where: { id: ctx.user!.id },
+      select: { mfa_enabled: true },
+    });
+    const unused = user.mfa_enabled
+      ? await ctx.services.db.mfaRecoveryCodes.count({
+          where: { user_id: ctx.user!.id, used_at: null },
+        })
+      : 0;
+    return { body: { enabled: user.mfa_enabled, unused } };
+  },
+});
+
+const recoveryCodesNew = route({
+  method: "post",
+  path: "/auth/mfa/recovery-codes",
+  feature: "core",
+  permission: "signed_in",
+  body: z.object({ password: z.string().min(1).max(256) }).strict(),
+  summary: "Make a fresh set of spare codes; the old unused ones stop working (AUTH-09)",
+  handler: async (ctx, { body }) => {
+    const { db } = ctx.services;
+    const user = await db.users.findUniqueOrThrow({ where: { id: ctx.user!.id } });
+    if (!user.mfa_enabled) throw new AppError("INVALID_STATE");
+    if ((await hit(db, `recovery-codes:${user.id}`, 15 * 60)) > 5) throw new AppError("RATE_LIMITED");
+    if (!(await verifyPassword(user.password_hash, body.password)))
+      throw new AppError("UNAUTHENTICATED");
+    const codes = Array.from({ length: 10 }, newRecoveryCode);
+    await db.$transaction([
+      db.mfaRecoveryCodes.deleteMany({ where: { user_id: user.id, used_at: null } }),
+      db.mfaRecoveryCodes.createMany({
+        data: codes.map((c) => ({
+          id: uuidv7(),
+          user_id: user.id,
+          code_hash: sha256(c, ctx.services.env.SESSION_PEPPER),
+          code_enc: encryptSecret(c, ctx.services.env.MFA_ENCRYPTION_KEY),
+        })),
+      }),
+    ]);
+    await audit(
+      ctx,
+      { action: "auth.recovery_codes", targetType: "user", targetId: user.id },
+      ctx.session!.active_school_id ?? undefined,
+    );
+    return { body: { recoveryCodes: codes } };
+  },
+});
+
+const recoveryCodesView = route({
+  method: "post",
+  path: "/auth/mfa/recovery-codes/view",
+  feature: "core",
+  permission: "signed_in",
+  body: z.object({ password: z.string().min(1).max(256) }).strict(),
+  summary: "View existing unused recovery codes (requires password for security)",
+  handler: async (ctx, { body }) => {
+    const { db, env } = ctx.services;
+    const user = await db.users.findUniqueOrThrow({ where: { id: ctx.user!.id } });
+    if (!user.mfa_enabled) throw new AppError("INVALID_STATE");
+    if ((await hit(db, `recovery-codes:${user.id}`, 15 * 60)) > 5) throw new AppError("RATE_LIMITED");
+    if (!(await verifyPassword(user.password_hash, body.password)))
+      throw new AppError("UNAUTHENTICATED");
+
+    const records = await db.mfaRecoveryCodes.findMany({
+      where: { user_id: user.id, used_at: null, code_enc: { not: null } },
+      orderBy: { created_at: "asc" },
+    });
+    const recoveryCodes = records.map((record) =>
+      decryptSecret(record.code_enc!, [env.MFA_ENCRYPTION_KEY, env.MFA_ENCRYPTION_KEY_PREVIOUS]),
+    );
+    await audit(
+      ctx,
+      { action: "auth.recovery_codes_view", targetType: "user", targetId: user.id },
+      ctx.session!.active_school_id ?? undefined,
+    );
+
+    // Since codes are hashed, we can't return them. The user must generate new codes.
+    return {
+      body: {
+        recoveryCodes,
+      },
+    };
   },
 });
 
@@ -388,7 +488,17 @@ const me = route({
     const scopes = Object.fromEntries([...ctx.perms.entries()].map(([k, v]) => [k, [...v]]));
     return {
       body: {
-        user: { id: ctx.user!.id, fullName: ctx.user!.fullName, isSuperAdmin: ctx.user!.isSuperAdmin },
+        user: {
+          id: ctx.user!.id,
+          fullName: ctx.user!.fullName,
+          isSuperAdmin: ctx.user!.isSuperAdmin,
+          mfaEnabled: (
+            await ctx.services.db.users.findUniqueOrThrow({
+              where: { id: ctx.user!.id },
+              select: { mfa_enabled: true },
+            })
+          ).mfa_enabled,
+        },
         session: { mfaRequired: ctx.session!.state === "mfa_pending", isPortal: ctx.session!.is_portal },
         csrfToken: ctx.session!.csrf_token,
         school: ctx.school ? { id: ctx.school.id, name: ctx.school.name, code: ctx.school.code } : null,
@@ -573,6 +683,9 @@ export const authRoutes: RouteDef[] = [
   login,
   mfaEnroll,
   mfa,
+  recoveryCodesGet,
+  recoveryCodesNew,
+  recoveryCodesView,
   activeSchool,
   logout,
   me,

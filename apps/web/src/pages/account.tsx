@@ -1,8 +1,8 @@
 // My account: change your own password (AUTH-02, AUTH-09). Other devices are signed out;
 // this one stays signed in with a new session.
 import { useState, type FormEvent } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { KeyRound } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { KeyRound, ShieldCheck, Eye } from "lucide-react";
 import { t } from "@/words";
 import { api, isApiError } from "@/services/api";
 import { useSession } from "@/services/session";
@@ -32,6 +32,36 @@ export function AccountPage() {
   });
   const fields = isApiError(change.error) ? (change.error.fields ?? {}) : {};
   const general = isApiError(change.error) && !change.error.fields ? change.error.message : null;
+
+  // Spare sign-in codes (AUTH-09): existing codes require the account password to reveal.
+  const codes = useQuery({
+    queryKey: ["recovery-codes"],
+    queryFn: () => api.get<{ enabled: boolean; unused: number }>("/auth/mfa/recovery-codes"),
+    enabled: !!me?.user.mfaEnabled,
+  });
+  const [codePassword, setCodePassword] = useState("");
+  const [made, setMade] = useState<string[] | null>(null);
+  const makeCodes = useMutation({
+    mutationFn: () =>
+      api.post<{ recoveryCodes: string[] }>("/auth/mfa/recovery-codes", { password: codePassword }),
+    onSuccess: async (r) => {
+      setMade(r.recoveryCodes);
+      setCodePassword("");
+      await codes.refetch();
+      toast("success", t("account.recoveryMade"));
+    },
+  });
+  const viewCodes = useMutation({
+    mutationFn: () =>
+      api.post<{ recoveryCodes: string[] }>("/auth/mfa/recovery-codes/view", { password: codePassword }),
+    onSuccess: async (r) => {
+      setMade(r.recoveryCodes);
+      setCodePassword("");
+      toast("success", t("account.recoveryViewed"));
+    },
+  });
+  const codeError = isApiError(makeCodes.error) ? makeCodes.error.message : null;
+  const viewError = isApiError(viewCodes.error) ? viewCodes.error.message : null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -95,6 +125,74 @@ export function AccountPage() {
           </form>
         </CardBody>
       </Card>
+      {me?.user.mfaEnabled ? (
+        <Card className="mt-5 max-w-xl">
+          <CardHeader title={t("account.recoveryCodes")} />
+          <CardBody>
+            <p className="mb-4 text-sm text-ink-soft">{t("account.recoveryCodesHelp")}</p>
+            {made ? (
+              <>
+                <Alert tone="warning">{t("account.recoveryShowOnce")}</Alert>
+                <ul className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-surface-muted p-4 font-mono text-sm">
+                  {made.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <>
+                <form
+                  className="flex flex-wrap items-end gap-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    makeCodes.mutate();
+                  }}
+                >
+                  <div className="min-w-56 flex-1">
+                    <Field label={t("account.current")} required>
+                      {(p) => (
+                        <Input
+                          {...p}
+                          type="password"
+                          autoComplete="current-password"
+                          value={codePassword}
+                          onChange={(e) => setCodePassword(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    icon={<ShieldCheck className="h-4 w-4" aria-hidden />}
+                    loading={makeCodes.isPending}
+                    disabled={!codePassword}
+                  >
+                    {t("account.newRecoveryCodes")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    icon={<Eye className="h-4 w-4" aria-hidden />}
+                    loading={viewCodes.isPending}
+                    disabled={!codePassword}
+                    onClick={() => viewCodes.mutate()}
+                  >
+                    View codes
+                  </Button>
+                </form>
+              </>
+            )}
+            {codeError ? <Alert tone="danger">{codeError}</Alert> : null}
+            {viewError ? <Alert tone="danger">{viewError}</Alert> : null}
+            {!made && codes.data ? (
+              <p className="mt-3 text-sm text-ink-soft">
+                {t("account.recoveryUnused", { count: codes.data.unused })}
+              </p>
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
     </>
   );
 }

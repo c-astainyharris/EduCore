@@ -5,6 +5,7 @@ import { STAGE_DEFAULTS, STAGES, uuidv7 } from "@educore/shared";
 import { audit } from "../../audit/audit.js";
 import { route, type RouteDef } from "../../http/registry.js";
 import { calendarRoutes } from "./calendar.js";
+import { calendarRoutes as calendarEventRoutes } from "../calendar/events.js";
 import { setupRoutes } from "./setup.js";
 import { yearRoutes } from "./years.js";
 
@@ -20,6 +21,7 @@ export const academicsRoutes: RouteDef[] = [
   ...setupRoutes,
   ...yearRoutes,
   ...calendarRoutes,
+  ...calendarEventRoutes,
   route({
     method: "get",
     path: "/academic-years",

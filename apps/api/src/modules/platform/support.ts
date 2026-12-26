@@ -6,11 +6,13 @@
 //    grant, and the pipeline lets that session read the school's pages only. Every request is
 //    written to the school's activity log with the grant's ID.
 import { z } from "zod";
+import { setContext } from "@educore/db";
 import { uuidv7 } from "@educore/shared";
 import { AppError } from "../../http/errors.js";
 import { idParam } from "../../http/params.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { audit } from "../../audit/audit.js";
+import { notify, permissionHolders } from "../notifications/notify.js";
 import { platformAudit, schoolAudit } from "./admin.js";
 
 type GrantRow = {
@@ -113,6 +115,23 @@ export const platformSupportRoutes: RouteDef[] = [
         targetId: id,
         reason: body.reason,
       });
+      // Tell the people who can allow it (PLAT-04). Platform routes have no school
+      // context, so set it for this write like schoolAudit does.
+      await setContext(ctx.tx, { schoolId: s.id });
+      const holders = await permissionHolders(ctx.tx, "support.grant");
+      await notify(
+        ctx.tx,
+        s.id,
+        holders,
+        {
+          kind: "support.requested",
+          title: `Support access requested for ${body.hours} hour${body.hours === 1 ? "" : "s"}`,
+          body: body.reason,
+          link: "/support-access",
+        },
+        ctx.user!.id,
+      );
+      await setContext(ctx.tx, { schoolId: null });
       return { status: 201, body: { id, status: "pending" } };
     },
   }),

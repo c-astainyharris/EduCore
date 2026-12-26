@@ -12,7 +12,8 @@ export type FileKind =
   | "import"
   | "import_errors"
   | "logo"
-  | "student_document";
+  | "student_document"
+  | "data_export";
 
 /**
  * generated: made by EduCore itself (receipts, report cards, error lists).

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileSpreadsheet, Search, UserPlus } from "lucide-react";
 import type { AdmissionCreateInput } from "@educore/shared";
@@ -21,6 +21,7 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { Money } from "@/components/ui/money";
 import { useLevels } from "./setup";
+import { useDebounced } from "@/hooks/useDebounced";
 import type { Statement } from "./fees";
 import {
   AddParentButton,
@@ -38,15 +39,6 @@ export interface StudentRow {
   lastName: string;
   classLabel: string | null;
   status?: string;
-}
-
-export function useDebounced<T>(value: T, ms = 300): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return v;
 }
 
 export function useStudentSearch(q: string, enabled = true, everyone = false) {
@@ -67,7 +59,11 @@ export const fullName = (s: { firstName: string; middleName?: string | null; las
 export function StudentsPage() {
   const navigate = useNavigate();
   const { can } = useSession();
-  const [q, setQ] = useState("");
+  // The top-bar search lands here with ?q=…; keep the box in step with the address.
+  const [params] = useSearchParams();
+  const urlQ = params.get("q") ?? "";
+  const [q, setQ] = useState(urlQ);
+  useEffect(() => setQ(urlQ), [urlQ]);
   const [everyone, setEveryone] = useState(false);
   const list = useStudentSearch(
     q,

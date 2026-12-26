@@ -72,6 +72,7 @@ export const api = {
   put: <T>(path: string, body: unknown = {}, opts?: RequestOptions) => request<T>("PUT", path, body, opts),
   patch: <T>(path: string, body: unknown = {}, opts?: RequestOptions) =>
     request<T>("PATCH", path, body, opts),
+  del: <T>(path: string, opts?: RequestOptions) => request<T>("DELETE", path, undefined, opts),
 };
 
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

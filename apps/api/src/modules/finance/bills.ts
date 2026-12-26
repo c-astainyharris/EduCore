@@ -19,6 +19,7 @@ import { nextCounter } from "../students/routes.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
 import { refreshInvoice } from "./routes.js";
 import { remakeReceiptPdf } from "../files/links.js";
+import { QUEUES } from "../../jobs/queue.js";
 
 /** Most students a whole-class bill run may cover in one request (D55). */
 export const BULK_LIMIT = 600;
@@ -355,6 +356,30 @@ export const billRoutes: RouteDef[] = [
       const s = await ctx.tx.feeStructures.findFirst({ where: { id: body.feeStructureId } });
       if (!s) throw new AppError("NOT_FOUND");
       const studentIds = await coveredStudents(ctx, s, body.sectionId);
+
+      // For large batches, use the worker queue
+      if (studentIds.length > 100) {
+        const jobId = await ctx.services.jobs.send(
+          ctx.tx,
+          QUEUES.billsBulk,
+          {
+            schoolId: ctx.school!.id,
+            feeStructureId: body.feeStructureId,
+            sectionId: body.sectionId,
+            userId: ctx.user!.id,
+          },
+          { singletonKey: `bulk:${body.feeStructureId}:${body.sectionId ?? "all"}` },
+        );
+        await audit(ctx, {
+          action: "invoice.bulk_queued",
+          targetType: "fee_structure",
+          targetId: s.id,
+          diff: { sectionId: body.sectionId ?? null, studentCount: studentIds.length },
+        });
+        return { body: { queued: true, jobId, studentCount: studentIds.length } };
+      }
+
+      // For smaller batches, process inline (existing behavior)
       if (studentIds.length > BULK_LIMIT)
         throw new AppError("INVALID_STATE", { details: { reason: "too_many", limit: BULK_LIMIT } });
       const already = new Set(

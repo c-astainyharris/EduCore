@@ -16,6 +16,8 @@ import { portalRoutes } from "./portal/routes.js";
 import { reportingRoutes } from "./reporting/routes.js";
 import { auditRoutes } from "./audit/routes.js";
 import { messagingRoutes } from "./messaging/routes.js";
+import { notificationRoutes } from "./notifications/routes.js";
+import { searchRoutes } from "./search/routes.js";
 import { healthRoutes } from "./health/routes.js";
 import { fileRoutes } from "./files/links.js";
 import { schoolSupportRoutes } from "./platform/support.js";
@@ -42,6 +44,8 @@ export const ROUTES: RouteDef[] = [
   ...reportingRoutes,
   ...auditRoutes,
   ...messagingRoutes,
+  ...notificationRoutes,
+  ...searchRoutes,
   ...fileRoutes,
   ...schoolSupportRoutes,
   ...brandingRoutes,

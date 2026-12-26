@@ -1,11 +1,14 @@
 // Overview cards (spec 13.2) and reports. Cards are filtered by permission and features.
-import { hasPermission, isUsable, t, totalsByCurrency, uuid } from "@educore/shared";
+import { hasPermission, isUsable, t, totalsByCurrency, uuid, uuidv7 } from "@educore/shared";
 import { z } from "zod";
 import { countStatuses } from "@educore/calc";
 import { AppError } from "../../http/errors.js";
-import { isoDay } from "../../http/params.js";
-import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
+import { idParam, isoDay } from "../../http/params.js";
 import { tableDownload, type Table } from "../../http/tableExport.js";
+import { audit } from "../../audit/audit.js";
+import { QUEUES } from "../../jobs/queue.js";
+import { fileLink } from "../files/links.js";
 import { sectionLabels, studentScope, teacherSectionIds } from "../students/routes.js";
 
 type Card = (ctx: RequestCtx) => Promise<unknown>;
@@ -120,9 +123,250 @@ const CARDS: Record<string, { allowed: (ctx: RequestCtx) => boolean; load: Card 
       };
     },
   },
+  staffOverview: {
+    allowed: (ctx) => hasPermission(ctx.perms, "user.manage"),
+    load: async (ctx) => {
+      const active = await ctx.tx.schoolMemberships.count({ where: { status: "active" } });
+      const teacherRole = await ctx.tx.roles.findFirst({ where: { code: "teacher" } });
+      const teacherLinks = teacherRole
+        ? await ctx.tx.membershipRoles.findMany({ where: { role_id: teacherRole.id }, select: { membership_id: true } })
+        : [];
+      const assignments = await ctx.tx.teacherAssignments.findMany({ select: { membership_id: true } });
+      const assigned = new Set(assignments.map((a) => a.membership_id));
+      const teacherIds = new Set(teacherLinks.map((r) => r.membership_id));
+      return {
+        active,
+        teachers: teacherIds.size,
+        unassignedTeachers: [...teacherIds].filter((id) => !assigned.has(id)).length,
+      };
+    },
+  },
+  registrarActivity: {
+    allowed: (ctx) =>
+      hasPermission(ctx.perms, "admission.manage") ||
+      hasPermission(ctx.perms, "enrollment.manage") ||
+      hasPermission(ctx.perms, "student.write"),
+    load: async (ctx) => {
+      const [active, newAdmissions, pending, transferred, incomplete] = await Promise.all([
+        ctx.tx.students.count({ where: { status: "active" } }),
+        ctx.tx.admissions.count({
+          where: { status: "approved", created_at: { gte: new Date(ctx.services.now().getTime() - 30 * 86400000) } },
+        }),
+        ctx.tx.admissions.count({ where: { status: { in: ["submitted", "incomplete"] } } }),
+        ctx.tx.students.count({ where: { status: "transferred" } }),
+        ctx.tx.students.count({ where: { status: "active", OR: [{ first_name: "" }, { last_name: "" }] } }),
+      ]);
+      return { active, newAdmissions, pending, transferred, incomplete };
+    },
+  },
 };
 
 export const reportingRoutes: RouteDef[] = [
+  route({
+    method: "get",
+    path: "/dashboard/analytics",
+    feature: "core",
+    permission: "dashboard.read",
+    query: z
+      .object({
+        days: z.coerce.number().int().min(7).max(365).optional().default(30),
+      })
+      .strict(),
+    summary: "Role-filtered dashboard analytics calculated from live records",
+    handler: async (ctx, { query }) => {
+      const now = ctx.services.now();
+      const from = new Date(now);
+      from.setUTCDate(from.getUTCDate() - query.days);
+      const currentYear = await ctx.tx.academicYears.findFirst({ where: { status: "current" } });
+
+      let enrollment: number | null = null;
+      let admissions: number | null = null;
+      let staff: number | null = null;
+      if (hasPermission(ctx.perms, "student.read", "all")) {
+        enrollment = await ctx.tx.students.count({ where: { status: "active" } });
+        admissions = await ctx.tx.admissions.count({
+          where: { created_at: { gte: from }, status: { in: ["approved", "submitted", "incomplete"] } },
+        });
+      }
+      if (hasPermission(ctx.perms, "user.manage")) {
+        staff = await ctx.tx.schoolMemberships.count({ where: { status: "active" } });
+      }
+
+      let attendance: { present: number; absent: number; late: number; excused: number; rate: number | null } | null = null;
+      if (hasPermission(ctx.perms, "attendance.mark", "all")) {
+        const rows = await ctx.tx.$queryRaw<{ status: string }[]>`
+          SELECT r.status::text FROM attendance_records r
+          JOIN attendance_sessions a ON a.id = r.session_id
+          WHERE a.date >= ${from.toISOString().slice(0, 10)}::date
+            AND a.date <= ${now.toISOString().slice(0, 10)}::date`;
+        const counts = countStatuses(rows.map((r) => r.status));
+        const total = Object.values(counts).reduce((s, n) => s + n, 0);
+        attendance = {
+          present: counts.present ?? 0,
+          absent: counts.absent ?? 0,
+          late: counts.late ?? 0,
+          excused: counts.excused ?? 0,
+          rate: total ? Math.round((((counts.present ?? 0) + (counts.late ?? 0)) / total) * 100) : null,
+        };
+      }
+
+      let finance: { collectedMinor: number; owedMinor: number; unverifiedMinor: number } | null = null;
+      if (hasPermission(ctx.perms, "finance.read")) {
+        const [payments, owed, unverified] = await Promise.all([
+          ctx.tx.payments.findMany({
+            where: { received_on: { gte: from }, status: { not: "reversed" } },
+            select: { amount_minor: true },
+          }),
+          ctx.tx.invoices.findMany({
+            where: { status: { in: ["issued", "partly_paid"] } },
+            select: { balance_minor: true },
+          }),
+          ctx.tx.payments.findMany({
+            where: { status: "unverified" },
+            select: { amount_minor: true },
+          }),
+        ]);
+        finance = {
+          collectedMinor: payments.reduce((n, p) => n + Number(p.amount_minor), 0),
+          owedMinor: owed.reduce((n, i) => n + Number(i.balance_minor), 0),
+          unverifiedMinor: unverified.reduce((n, p) => n + Number(p.amount_minor), 0),
+        };
+      }
+
+      let grades: Record<string, number> | null = null;
+      if (hasPermission(ctx.perms, "grades.release") || hasPermission(ctx.perms, "grades.enter", "own")) {
+        const where = hasPermission(ctx.perms, "grades.release")
+          ? {}
+          : { teacher_membership_id: ctx.membership!.id };
+        const rows = await ctx.tx.gradesheets.groupBy({ by: ["status"], where, _count: { _all: true } });
+        grades = Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
+      }
+
+      return {
+        body: {
+          days: query.days,
+          academicYear: currentYear
+            ? { id: currentYear.id, name: currentYear.name, startsOn: isoDay(currentYear.starts_on), endsOn: isoDay(currentYear.ends_on) }
+            : null,
+          enrollment,
+          admissions,
+          staff,
+          attendance,
+          finance,
+          grades,
+        },
+      };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/dashboard/pending-actions",
+    feature: "core",
+    permission: "dashboard.read",
+    summary: "Setup and operational responsibilities calculated from live school records",
+    handler: async (ctx) => {
+      const setup: { id: string; title: string; count: number; priority: "high" | "medium" | "low"; to: string }[] = [];
+      const operational: { id: string; title: string; count: number; priority: "high" | "medium" | "low"; to: string }[] = [];
+
+      const school = ctx.tx.schools ? await ctx.tx.schools.findUnique({ where: { id: ctx.school!.id } }) : null;
+      if (hasPermission(ctx.perms, "school.settings.manage") && school) {
+        const missingProfile = [school.name, school.county, school.district, school.address, school.phone].filter((v) => !v).length;
+        if (missingProfile) setup.push({ id: "school-profile", title: "Complete school information", count: missingProfile, priority: "high", to: "/settings" });
+        if (!school.logo_file_id) setup.push({ id: "school-branding", title: "Add school logo or branding", count: 1, priority: "medium", to: "/setup/branding" });
+      }
+
+      if (hasPermission(ctx.perms, "academic.setup")) {
+        const years = await ctx.tx.academicYears.count({ where: { school_id: ctx.school!.id } });
+        const currentYear = await ctx.tx.academicYears.findFirst({ where: { status: "current" } });
+        if (!years) setup.push({ id: "academic-year", title: "Create an academic year", count: 1, priority: "high", to: "/setup/years" });
+        if (currentYear) {
+          const sems = await ctx.tx.semesters.count({ where: { year_id: currentYear.id } });
+          if (!sems) setup.push({ id: "semesters", title: "Configure academic semesters", count: 1, priority: "high", to: "/setup/years" });
+        }
+
+        const [levels, classes, sections, subjects] = await Promise.all([
+          ctx.tx.levels.count({ where: { archived_at: null } }),
+          ctx.tx.classes.count({ where: { archived_at: null } }),
+          ctx.tx.sections.count({ where: { archived_at: null } }),
+          ctx.tx.subjects.count({ where: { archived_at: null } }),
+        ]);
+        if (!levels) setup.push({ id: "levels", title: "Configure Nursery to Grade 12 levels", count: 1, priority: "high", to: "/setup/levels" });
+        if (!classes) setup.push({ id: "classes", title: "Create classes", count: 1, priority: "high", to: "/setup/levels" });
+        if (!sections) setup.push({ id: "sections", title: "Create class sections", count: 1, priority: "high", to: "/setup/levels" });
+        if (!subjects) setup.push({ id: "subjects", title: "Configure subjects", count: 1, priority: "high", to: "/setup/subjects" });
+
+        if (currentYear) {
+          const unassignedTeachers = await ctx.tx.teacherAssignments
+            .findMany({ where: { year_id: currentYear.id }, select: { membership_id: true } })
+            .then((rows) => new Set(rows.map((r) => r.membership_id)).size);
+          const teacherRole = await ctx.tx.roles.findFirst({ where: { code: "teacher" } });
+          const teacherMembershipIds = teacherRole
+            ? await ctx.tx.membershipRoles.findMany({
+                where: { role_id: teacherRole.id },
+                select: { membership_id: true },
+              })
+            : [];
+          const activeTeachers = await ctx.tx.schoolMemberships.count({
+            where: {
+              status: "active",
+              id: { in: [...new Set(teacherMembershipIds.map((r) => r.membership_id))] },
+            },
+          });
+          const missingAssignments = Math.max(0, activeTeachers - unassignedTeachers);
+          if (missingAssignments) setup.push({ id: "teacher-assignments", title: "Assign teachers to classes and subjects", count: missingAssignments, priority: "medium", to: "/staff" });
+        }
+      }
+
+      if (hasPermission(ctx.perms, "enrollment.manage") || hasPermission(ctx.perms, "student.write")) {
+        const incompleteStudents = await ctx.tx.students.count({
+          where: { status: "active", OR: [{ first_name: "" }, { last_name: "" }] },
+        });
+        if (incompleteStudents) setup.push({ id: "student-records", title: "Complete student records", count: incompleteStudents, priority: "medium", to: "/students" });
+        const admissions = await ctx.tx.admissions.count({ where: { status: { in: ["submitted", "incomplete"] } } });
+        if (admissions) operational.push({ id: "registrations", title: "Pending student registrations", count: admissions, priority: "high", to: "/admissions" });
+      }
+
+      if (hasPermission(ctx.perms, "fee.setup")) {
+        const feeStructures = await ctx.tx.feeStructures.count();
+        if (!feeStructures) setup.push({ id: "fee-structures", title: "Configure fee structures", count: 1, priority: "high", to: "/fees/setup" });
+      }
+
+      if (hasPermission(ctx.perms, "grades.release")) {
+        const submitted = await ctx.tx.gradesheets.count({ where: { status: "submitted" } });
+        if (submitted) operational.push({ id: "grades-submitted", title: "Gradesheets awaiting review", count: submitted, priority: "high", to: "/approvals" });
+        const returned = await ctx.tx.gradesheets.count({ where: { status: "returned" } });
+        if (returned) operational.push({ id: "grades-returned", title: "Gradesheets returned for correction", count: returned, priority: "medium", to: "/gradesheets" });
+      }
+
+      if (hasPermission(ctx.perms, "grades.enter", "own")) {
+        const drafts = await ctx.tx.gradesheets.count({ where: { teacher_membership_id: ctx.membership!.id, status: "draft" } });
+        if (drafts) operational.push({ id: "grades-drafts", title: "Gradesheets awaiting completion", count: drafts, priority: "medium", to: "/gradesheets" });
+        const returned = await ctx.tx.gradesheets.count({ where: { teacher_membership_id: ctx.membership!.id, status: "returned" } });
+        if (returned) operational.push({ id: "grades-correction", title: "Returned gradesheets need correction", count: returned, priority: "high", to: "/gradesheets" });
+      }
+
+      if (hasPermission(ctx.perms, "attendance.mark", "all")) {
+        const today = isoDay(ctx.services.now());
+        const sections = await ctx.tx.sections.count({ where: { archived_at: null } });
+        const taken = await ctx.tx.attendanceSessions.count({ where: { date: new Date(`${today}T00:00:00Z`) } });
+        const missing = Math.max(0, sections - taken);
+        if (missing) operational.push({ id: "attendance", title: "Class attendance rolls not completed", count: missing, priority: "high", to: "/attendance" });
+      }
+
+      if (hasPermission(ctx.perms, "reversal.approve") || hasPermission(ctx.perms, "discount.approve") || hasPermission(ctx.perms, "invoice.void.approve")) {
+        const [reversals, discounts, voids] = await Promise.all([
+          ctx.tx.paymentReversals.count({ where: { status: "requested" } }),
+          ctx.tx.discounts.count({ where: { status: "requested" } }),
+          ctx.tx.invoiceVoidRequests.count({ where: { status: "requested" } }),
+        ]);
+        const approvals = reversals + discounts + voids;
+        if (approvals) operational.push({ id: "approvals", title: "Outstanding administrative approvals", count: approvals, priority: "high", to: "/approvals" });
+      }
+
+      const all = [...setup, ...operational];
+      return { body: { setup, operational, total: all.reduce((n, a) => n + a.count, 0), count: all.length } };
+    },
+  }),
   route({
     method: "get",
     path: "/dashboard",
@@ -261,18 +505,119 @@ export const reportingRoutes: RouteDef[] = [
       return tableDownload(ctx, table, query.format, "reports.class_list", slug || "class-list");
     },
   }),
-  planned(
-    "post",
-    "/exports",
-    "core",
-    "data.export",
-    "Full data export as a ZIP, built by the worker (EXP-01)",
-  ),
-  planned(
-    "get",
-    "/exports/:id",
-    "core",
-    "data.export",
-    "Download an export: 24 hours, single use, MFA (EXP-02)",
-  ),
+  route({
+    method: "get",
+    path: "/exports",
+    feature: "core",
+    permission: "data.export",
+    summary: "Recent full data exports and their status (EXP-01)",
+    handler: async (ctx) => {
+      const rows = await ctx.tx.dataExports.findMany({
+        orderBy: { created_at: "desc" },
+        take: 20,
+      });
+      const names = new Map(
+        (
+          await ctx.tx.users.findMany({
+            where: { id: { in: [...new Set(rows.map((e) => e.requested_by))] } },
+            select: { id: true, full_name: true },
+          })
+        ).map((u) => [u.id, u.full_name]),
+      );
+      return {
+        body: {
+          data: rows.map((e) => ({
+            id: e.id,
+            status: e.status,
+            requestedBy: names.get(e.requested_by) ?? "",
+            createdAt: e.created_at.toISOString(),
+            expiresAt: e.expires_at?.toISOString() ?? null,
+            downloadedAt: e.downloaded_at?.toISOString() ?? null,
+            error: e.error,
+          })),
+        },
+      };
+    },
+  }),
+  route({
+    method: "post",
+    path: "/exports",
+    feature: "core",
+    permission: "data.export",
+    summary: "Ask the worker for a full data export ZIP (EXP-01)",
+    handler: async (ctx) => {
+      // One fresh export at a time: a queued request under 15 minutes old is reused.
+      const recent = await ctx.tx.dataExports.findFirst({
+        where: {
+          status: "queued",
+          created_at: { gt: new Date(ctx.services.now().getTime() - 15 * 60_000) },
+        },
+        orderBy: { created_at: "desc" },
+      });
+      if (recent) return { body: { data: { id: recent.id, status: recent.status, reused: true } } };
+      const exp = await ctx.tx.dataExports.create({
+        data: {
+          id: uuidv7(),
+          school_id: ctx.school!.id,
+          requested_by: ctx.user!.id,
+          created_by: ctx.user!.id,
+        },
+      });
+      await ctx.services.jobs.send(
+        ctx.tx,
+        QUEUES.exportRun,
+        { schoolId: ctx.school!.id, exportId: exp.id },
+        { singletonKey: `export:${exp.id}` },
+      );
+      await audit(ctx, { action: "data.export.request", targetType: "data_export", targetId: exp.id });
+      return { body: { data: { id: exp.id, status: exp.status, reused: false } } };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/exports/:id",
+    feature: "core",
+    permission: "data.export",
+    summary: "One export's status, for polling while the worker builds it (EXP-01)",
+    handler: async (ctx, { params }) => {
+      const e = await ctx.tx.dataExports.findUnique({ where: { id: idParam(params) } });
+      if (!e) throw new AppError("NOT_FOUND");
+      return {
+        body: {
+          data: {
+            id: e.id,
+            status: e.status,
+            error: e.error,
+            expiresAt: e.expires_at?.toISOString() ?? null,
+            downloadedAt: e.downloaded_at?.toISOString() ?? null,
+            createdAt: e.created_at.toISOString(),
+          },
+        },
+      };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/exports/:id/download",
+    feature: "core",
+    permission: "data.export",
+    summary: "A 5-minute link for the export ZIP: 24 hours, single use, MFA (EXP-02)",
+    handler: async (ctx, { params }) => {
+      const e = await ctx.tx.dataExports.findUnique({ where: { id: idParam(params) } });
+      if (!e) throw new AppError("NOT_FOUND");
+      const now = ctx.services.now();
+      if (e.status !== "ready" || !e.file_id) throw new AppError("INVALID_STATE");
+      if (e.downloaded_at) throw new AppError("INVALID_STATE");
+      if (e.expires_at && e.expires_at.getTime() <= now.getTime()) throw new AppError("INVALID_STATE");
+      // Claim the single download before handing out the link.
+      const claimed = await ctx.tx.dataExports.updateMany({
+        where: { id: e.id, downloaded_at: null },
+        data: { downloaded_at: now },
+      });
+      if (claimed.count !== 1) throw new AppError("INVALID_STATE");
+      await audit(ctx, { action: "data.export.download", targetType: "data_export", targetId: e.id });
+      const name = `educore-export-${ctx.school!.code}-${isoDay(now)}.zip`;
+      return { status: 200, body: await fileLink(ctx, e.file_id, name) };
+    },
+  }),
 ];

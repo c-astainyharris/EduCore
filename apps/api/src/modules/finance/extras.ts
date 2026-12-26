@@ -6,6 +6,7 @@ import { ageBucket, canReduce } from "@educore/calc";
 import {
   CURRENCIES,
   discountCreateSchema,
+  formatMoney,
   isoDate,
   reasonSchema,
   uuid,
@@ -17,6 +18,7 @@ import { AppError } from "../../http/errors.js";
 import { dateOnly, idParam, isoDay } from "../../http/params.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
+import { notifyUsers } from "../notifications/notify.js";
 import { refreshInvoice } from "./routes.js";
 
 const approveBody = z.object({ reason: z.string().trim().min(10).max(500).optional() }).strict();
@@ -60,16 +62,27 @@ async function rejectRequest(
   const action =
     kind === "discount" ? "discount.reject" : kind === "void" ? "invoice_void.reject" : "reversal.reject";
   const targetType = kind === "discount" ? "discount" : kind === "void" ? "invoice_void_request" : "payment";
+  let requestedBy: string;
+  let label: string;
+  let link: string;
   if (kind === "discount") {
     const r = await ctx.tx.discounts.findUnique({ where: { id } });
     if (!r) throw new AppError("NOT_FOUND");
     if (r.status !== "requested") throw new AppError("INVALID_STATE");
+    requestedBy = r.requested_by;
+    const inv = await ctx.tx.invoices.findUniqueOrThrow({ where: { id: r.invoice_id } });
+    label = `Bill ${inv.number}`;
+    link = `/fees?invoice=${inv.id}`;
     await ctx.tx.discounts.update({ where: { id }, data: { status: "rejected", approved_by: ctx.user!.id } });
     await audit(ctx, { action, targetType, targetId: id, reason });
   } else if (kind === "void") {
     const r = await ctx.tx.invoiceVoidRequests.findUnique({ where: { id } });
     if (!r) throw new AppError("NOT_FOUND");
     if (r.status !== "requested") throw new AppError("INVALID_STATE");
+    requestedBy = r.requested_by;
+    const inv = await ctx.tx.invoices.findUniqueOrThrow({ where: { id: r.invoice_id } });
+    label = `Bill ${inv.number}`;
+    link = `/fees?invoice=${inv.id}`;
     await ctx.tx.invoiceVoidRequests.update({
       where: { id },
       data: { status: "rejected", approved_by: ctx.user!.id },
@@ -79,12 +92,30 @@ async function rejectRequest(
     const r = await ctx.tx.paymentReversals.findUnique({ where: { id } });
     if (!r) throw new AppError("NOT_FOUND");
     if (r.status !== "requested") throw new AppError("INVALID_STATE");
+    requestedBy = r.requested_by;
+    const receipt = await ctx.tx.receipts.findFirst({
+      where: { payment_id: r.payment_id },
+      select: { number: true },
+    });
+    label = `Receipt ${receipt?.number ?? r.payment_id.slice(0, 8)}`;
+    link = "/fees/checking";
     await ctx.tx.paymentReversals.update({
       where: { id },
       data: { status: "rejected", approved_by: ctx.user!.id },
     });
     await audit(ctx, { action, targetType, targetId: r.payment_id, reason });
   }
+  const titles = {
+    discount: "Fee reduction",
+    void: "Bill cancellation",
+    reversal: "Payment cancellation",
+  } as const;
+  await notifyUsers(ctx, [requestedBy], {
+    kind: `${kind}.decided`,
+    title: `${titles[kind]} refused: ${label}`,
+    body: reason,
+    link,
+  });
   return { body: { status: "rejected" } };
 }
 
@@ -158,6 +189,12 @@ export const financeExtrasRoutes: RouteDef[] = [
         reason: body.reason ?? d.reason,
         selfApproved,
         diff: { amountMinor: Number(d.amount_minor) },
+      });
+      await notifyUsers(ctx, [d.requested_by], {
+        kind: "discount.decided",
+        title: `Fee reduction approved: Bill ${inv.number} (−${formatMoney({ amountMinor: Number(d.amount_minor), currency: inv.currency })})`,
+        body: body.reason ?? d.reason,
+        link: `/fees?invoice=${inv.id}`,
       });
       return { body: { status: "approved", selfApproved } };
     },
@@ -254,6 +291,12 @@ export const financeExtrasRoutes: RouteDef[] = [
         targetId: inv.id,
         reason: body.reason ?? v.reason,
         selfApproved,
+      });
+      await notifyUsers(ctx, [v.requested_by], {
+        kind: "void.decided",
+        title: `Bill cancellation approved: Bill ${inv.number}`,
+        body: body.reason ?? v.reason,
+        link: `/fees?invoice=${inv.id}`,
       });
       return { body: { status: "approved", selfApproved } };
     },

@@ -27,7 +27,8 @@ import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { selfApprovalAllowed } from "../approvals/eligibility.js";
-import { event, loadSheet, roster, storePeriodResults } from "./routes.js";
+import { event, loadSheet, roster, sheetLabel, storePeriodResults } from "./routes.js";
+import { notifyUsers } from "../notifications/notify.js";
 import { issueCard, requireWholeSchool, termsOfSheet } from "./reportCards.js";
 import { refreshSemesterAndYear, schemeForSection } from "./results.js";
 import { ratingItemsOf, ratingScaleOf, saveRatingCells } from "./ratingDef.js";
@@ -300,6 +301,12 @@ export const gradeExtrasRoutes: RouteDef[] = [
         reason: body.reason ?? c.reason,
         selfApproved,
       });
+      await notifyUsers(ctx, [c.requested_by], {
+        kind: "correction.decided",
+        title: `Correction approved: ${await sheetLabel(ctx, gs)}`,
+        body: body.reason ?? c.reason,
+        link: `/gradesheets/${gs.id}`,
+      });
       return { body: { status: "approved", selfApproved } };
     },
   }),
@@ -318,11 +325,18 @@ export const gradeExtrasRoutes: RouteDef[] = [
         where: { id: c.id },
         data: { status: "rejected", approved_by: ctx.user!.id },
       });
+      const gs = await ctx.tx.gradesheets.findUniqueOrThrow({ where: { id: c.gradesheet_id } });
       await audit(ctx, {
         action: "correction.reject",
         targetType: "gradesheet",
         targetId: c.gradesheet_id,
         reason: body.reason,
+      });
+      await notifyUsers(ctx, [c.requested_by], {
+        kind: "correction.decided",
+        title: `Correction refused: ${await sheetLabel(ctx, gs)}`,
+        body: body.reason,
+        link: `/gradesheets/${gs.id}`,
       });
       return { body: { status: "rejected" } };
     },
@@ -511,6 +525,18 @@ export const gradeExtrasRoutes: RouteDef[] = [
         reason: body.reason ?? null,
         selfApproved,
         diff: { subjectId: tg.subject_id, scope: tg.scope, value: Number(tg.value) },
+      });
+      const [student, subject] = await Promise.all([
+        ctx.tx.students.findUnique({
+          where: { id: tg.student_id },
+          select: { first_name: true, last_name: true },
+        }),
+        ctx.tx.subjects.findUnique({ where: { id: tg.subject_id }, select: { name: true } }),
+      ]);
+      await notifyUsers(ctx, [tg.requested_by], {
+        kind: "transfer_grades.decided",
+        title: `Old-school marks approved: ${subject?.name ?? ""} — ${student ? `${student.first_name} ${student.last_name}` : ""}`.trim(),
+        link: `/students/${tg.student_id}`,
       });
       return { body: { status: "approved", selfApproved } };
     },

@@ -1,12 +1,13 @@
 // File types EduCore keeps, read from the file's own bytes, never from its name (spec 15).
 
-export type FileType = "pdf" | "jpeg" | "png" | "xlsx";
+export type FileType = "pdf" | "jpeg" | "png" | "xlsx" | "zip";
 
 export const MIME: Record<FileType, string> = {
   pdf: "application/pdf",
   jpeg: "image/jpeg",
   png: "image/png",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  zip: "application/zip",
 };
 
 /** Largest file kept, per type. */
@@ -15,6 +16,7 @@ export const MAX_BYTES: Record<FileType, number> = {
   jpeg: 5 * 1024 * 1024,
   png: 5 * 1024 * 1024,
   xlsx: 5 * 1024 * 1024,
+  zip: 100 * 1024 * 1024,
 };
 
 const starts = (b: Buffer, sig: number[]) => sig.every((x, i) => b[i] === x);
@@ -29,9 +31,11 @@ export function detectType(b: Buffer): FileType | null {
   if (starts(b, [0x25, 0x50, 0x44, 0x46, 0x2d])) return "pdf"; // %PDF-
   if (starts(b, [0xff, 0xd8, 0xff])) return "jpeg";
   if (starts(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
-  if (starts(b, [0x50, 0x4b, 0x03, 0x04])) {
+  if (starts(b, [0x50, 0x4b, 0x03, 0x04]) || starts(b, [0x50, 0x4b, 0x05, 0x06])) {
+    // A zip: an .xlsx carries xl/ parts; anything else is a plain zip (data exports, EXP-01).
     const names = b.toString("latin1");
     if (names.includes("[Content_Types].xml") && names.includes("xl/workbook.xml")) return "xlsx";
+    return "zip";
   }
   return null;
 }

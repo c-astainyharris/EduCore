@@ -1,7 +1,7 @@
 import type { FeatureMap, LoginBranding, Permission, PermissionScope } from "@educore/shared";
 
 export interface Me {
-  user: { id: string; fullName: string; isSuperAdmin: boolean };
+  user: { id: string; fullName: string; isSuperAdmin: boolean; mfaEnabled: boolean };
   session: { mfaRequired: boolean; isPortal: boolean };
   csrfToken: string;
   school: { id: string; name: string; code: string } | null;

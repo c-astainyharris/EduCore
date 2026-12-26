@@ -13,6 +13,7 @@ import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
 import { tableDownload, toXlsx, type Table } from "../../http/tableExport.js";
 import { FileRefused, saveFile } from "@educore/storage";
 import { nextCounter, sectionLabels } from "./routes.js";
+import { QUEUES } from "../../jobs/queue.js";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
 export const MAX_ROWS = 5000;
@@ -447,6 +448,41 @@ export const importRoutes: RouteDef[] = [
     handler: async (ctx, { params }) => {
       const { imp, summary } = await loadImport(ctx, idParam(params));
       if (imp.status === "done") return { body: view(imp.id, imp.status, summary) };
+
+      // For large imports (over 500 rows), use the worker queue
+      const totalRows = summary.rows.length;
+      const remainingRows = totalRows - summary.next;
+
+      if (remainingRows > 500) {
+        // Queue the import for background processing
+        const jobId = await ctx.services.jobs.send(
+          ctx.tx,
+          QUEUES.importRun,
+          {
+            schoolId: ctx.school!.id,
+            importId: imp.id,
+            userId: ctx.user!.id,
+          },
+          { singletonKey: `import:${imp.id}` },
+        );
+
+        // Update status to processing
+        await ctx.tx.imports.update({
+          where: { id: imp.id },
+          data: { status: "processing" },
+        });
+
+        await audit(ctx, {
+          action: "import.queued",
+          targetType: "import",
+          targetId: imp.id,
+          diff: { fileName: summary.fileName, remainingRows },
+        });
+
+        return { body: { queued: true, jobId, remainingRows } };
+      }
+
+      // For smaller imports, process inline (existing behavior)
       const year = await ctx.tx.academicYears.findFirst({ where: { status: "current" } });
       if (!year) throw new AppError("INVALID_STATE", { details: { reason: "no_current_year" } });
       const check = await checkContext(ctx); // fresh: someone may have added a student since the preview

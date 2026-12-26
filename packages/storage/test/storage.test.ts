@@ -15,16 +15,19 @@ const zip = (...names: string[]) =>
 const SECRET = "local-link-secret-for-tests-0123456789";
 
 describe("file types are read from the bytes", () => {
-  it("knows PDF, PNG, JPEG and XLSX", () => {
+  it("knows PDF, PNG, JPEG, XLSX and ZIP", () => {
     expect(detectType(PDF)).toBe("pdf");
     expect(detectType(PNG)).toBe("png");
     expect(detectType(JPEG)).toBe("jpeg");
     expect(detectType(zip("[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"))).toBe(
       "xlsx",
     );
+    expect(detectType(zip("students.csv", "users.csv"))).toBe("zip");
   });
   it("refuses anything else, whatever its name says", () => {
-    expect(detectType(zip("[Content_Types].xml", "word/document.xml"))).toBeNull(); // a .docx
+    // A .docx is a zip too: it reads as "zip", and no upload allows that type — only the
+    // worker's own generated export does (EXP-01).
+    expect(detectType(zip("[Content_Types].xml", "word/document.xml"))).toBe("zip");
     expect(detectType(Buffer.from("<html><script>alert(1)</script>"))).toBeNull();
     expect(detectType(Buffer.from("MZ\x90\x00\x03\x00\x00\x00"))).toBeNull(); // a Windows program
     expect(detectType(Buffer.from("%PD"))).toBeNull();
