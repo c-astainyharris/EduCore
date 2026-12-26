@@ -67,6 +67,7 @@ export const en = {
   "nav.fees": "Fees & Payments",
   "nav.approvals": "Waiting for approval",
   "nav.reports": "Reports",
+  "nav.auditLog": "Audit log",
   "nav.messages": "SMS to parents",
   "nav.staffRoles": "Staff and roles",
   "nav.settings": "School settings",

@@ -39,6 +39,7 @@ import { AccountPage } from "@/pages/account";
 import { CalendarPage } from "@/pages/CalendarPage";
 import { SupportAccessPage } from "@/pages/supportAccess";
 import { BrandingPage } from "@/pages/branding";
+import { AuditLogsPage } from "@/pages/auditLogs";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { homePath, Need, PlatformGate, PortalGate, SchoolGate } from "./guards";
 
@@ -291,6 +292,14 @@ export function AppRoutes() {
         />
         <Route path="messages" element={<MessagesPage />} />
         <Route path="reports" element={<ReportsPage />} />
+        <Route
+          path="audit-log"
+          element={
+            <Need perm="audit.read">
+              <AuditLogsPage />
+            </Need>
+          }
+        />
         <Route path="setup/years" element={<YearsPage />} />
         <Route path="setup/levels" element={<LevelsPage />} />
         <Route

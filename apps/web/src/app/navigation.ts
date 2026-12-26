@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   BarChart3,
   BookOpen,
+  ClipboardCheck,
   CalendarCheck,
   CalendarRange,
   CheckSquare,
@@ -75,7 +76,8 @@ export const SCHOOL_NAV: NavGroup[] = [
           "grades.release",
         ],
       },
-      { word: "nav.reports", to: "/reports", icon: Download, anyOf: ["finance.read", "report.read", "audit.read", "student.read"] },
+      { word: "nav.reports", to: "/reports", icon: Download, anyOf: ["finance.read", "report.read", "student.read"] },
+      { word: "nav.auditLog", to: "/audit-log", icon: ClipboardCheck, anyOf: ["audit.read"] },
       {
         word: "nav.messages",
         to: "/messages",

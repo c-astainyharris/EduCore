@@ -14,6 +14,14 @@ describe("role dashboard and calendar", () => {
     expect(analytics.status).toBe(200);
     expect(analytics.body).toHaveProperty("academicYear");
     expect(analytics.body).toHaveProperty("enrollment");
+
+    const charts = await owner.get("/dashboard/charts?days=90");
+    expect(charts.status).toBe(200);
+    expect(charts.body).toHaveProperty("enrollmentTrend");
+    expect(charts.body).toHaveProperty("enrollmentByLevel");
+    expect(charts.body).toHaveProperty("attendanceTrend");
+    expect(charts.body).toHaveProperty("academicPerformance");
+    expect(charts.body).toHaveProperty("gradesheetProgress");
   });
 
   it("creates, lists, updates, and deletes an authorized calendar event", async () => {

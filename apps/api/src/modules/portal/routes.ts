@@ -1,5 +1,6 @@
 // Parent page and student page (spec 13.6, PRT-01..12; D52). Read-only in release 1.
 import { isUsable, hasPermission, totalsByCurrency } from "@educore/shared";
+import { z } from "zod";
 import { AppError } from "../../http/errors.js";
 import { idParam, isoDay } from "../../http/params.js";
 import { route, type RequestCtx, type RouteDef } from "../../http/registry.js";
@@ -32,6 +33,77 @@ async function classLabel(ctx: RequestCtx, studentId: string) {
 
 export const portalRoutes: RouteDef[] = [
   ...portalAccountRoutes,
+  route({
+    method: "get",
+    path: "/portal/students/:id/charts",
+    feature: "portal",
+    permission: "portal.student.read",
+    query: z
+      .object({
+        days: z.coerce.number().int().min(7).max(365).optional().default(90),
+      })
+      .strict(),
+    summary: "Linked student attendance and released subject-performance charts",
+    handler: async (ctx, { params, query }) => {
+      const id = await oneStudent(ctx, params);
+      const now = ctx.services.now();
+      const from = new Date(now);
+      from.setUTCDate(from.getUTCDate() - query.days);
+      let attendance: { date: string; present: number; absent: number; late: number; excused: number }[] | null = null;
+      if (isUsable(ctx.features, "attendance") && hasPermission(ctx.perms, "portal.attendance.read")) {
+        const rows = await ctx.tx.$queryRaw<{ date: Date; status: string }[]>`
+          SELECT a.date, r.status::text FROM attendance_records r
+          JOIN attendance_sessions a ON a.id = r.session_id
+          WHERE r.student_id = ${id}::uuid
+            AND a.date >= ${from.toISOString().slice(0, 10)}::date
+            AND a.date <= ${now.toISOString().slice(0, 10)}::date
+          ORDER BY a.date`;
+        const byDate = new Map<string, { present: number; absent: number; late: number; excused: number }>();
+        for (const row of rows) {
+          const date = isoDay(row.date);
+          const bucket = byDate.get(date) ?? { present: 0, absent: 0, late: 0, excused: 0 };
+          if (row.status === "present") bucket.present++;
+          else if (row.status === "absent") bucket.absent++;
+          else if (row.status === "late") bucket.late++;
+          else if (row.status === "excused") bucket.excused++;
+          byDate.set(date, bucket);
+        }
+        attendance = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, counts]) => ({ date, ...counts }));
+      }
+
+      let performance: { label: string; average: number; count: number }[] | null = null;
+      if (isUsable(ctx.features, "grades") && hasPermission(ctx.perms, "portal.results.read")) {
+        const delayHours = Number(ctx.school!.settings.portal_release_delay_hours ?? 0);
+        const visibleBefore = new Date(now.getTime() - delayHours * 3600_000);
+        const rows = await ctx.tx.$queryRaw<{ subject: string; display: number | null; value: number | null }[]>`
+          SELECT sub.name AS subject, r.display, r.value
+          FROM student_results r
+          JOIN subjects sub ON sub.id = r.subject_id
+          WHERE r.student_id = ${id}::uuid
+            AND r.scope = 'period'
+            AND EXISTS (
+              SELECT 1 FROM gradesheets g
+              WHERE g.subject_id = r.subject_id
+                AND g.period_id = r.scope_id
+                AND g.status = 'released'
+                AND g.released_at <= ${visibleBefore}
+            )`;
+        const map = new Map<string, { sum: number; count: number }>();
+        for (const row of rows) {
+          const score = row.display ?? (row.value === null ? null : Number(row.value));
+          if (score === null) continue;
+          const bucket = map.get(row.subject) ?? { sum: 0, count: 0 };
+          bucket.sum += score;
+          bucket.count++;
+          map.set(row.subject, bucket);
+        }
+        performance = [...map.entries()]
+          .map(([label, value]) => ({ label, average: Math.round((value.sum / value.count) * 10) / 10, count: value.count }))
+          .sort((a, b) => b.average - a.average);
+      }
+      return { body: { attendance, performance } };
+    },
+  }),
   route({
     method: "get",
     path: "/portal/students",

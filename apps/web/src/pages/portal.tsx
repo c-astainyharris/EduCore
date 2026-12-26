@@ -18,6 +18,7 @@ import { DataTable } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { CardPrintDialog } from "./documents";
 import { PdfDownloadButton } from "@/components/PdfDownload";
+import { BarChart, LineChart } from "@/components/DashboardCharts";
 
 interface Child {
   id: string;
@@ -120,7 +121,7 @@ export function PortalHomePage() {
   );
 }
 
-type Tab = "attendance" | "results" | "cards" | "fees" | "messages";
+type Tab = "attendance" | "results" | "cards" | "fees" | "messages" | "charts";
 
 export function PortalStudentPage() {
   const { id = "" } = useParams();
@@ -135,6 +136,7 @@ export function PortalStudentPage() {
   const tabs: { key: Tab; label: string }[] = [];
   if (feature("attendance")) tabs.push({ key: "attendance", label: t("nav.attendance") });
   if (feature("grades")) tabs.push({ key: "results", label: t("nav.results") });
+  tabs.push({ key: "charts", label: "Charts" });
   if (feature("report_cards")) tabs.push({ key: "cards", label: t("nav.reportCards") });
   if (showFees) tabs.push({ key: "fees", label: t("nav.fees") });
   if (feature("sms_announcements") || feature("sms_absence"))
@@ -164,6 +166,7 @@ export function PortalStudentPage() {
           {active === "cards" ? <PortalCards id={id} /> : null}
           {active === "fees" ? <PortalFees id={id} /> : null}
           {active === "messages" ? <PortalMessages id={id} /> : null}
+          {active === "charts" ? <PortalCharts id={id} /> : null}
         </Tabs>
       ) : (
         <Card>
@@ -171,6 +174,49 @@ export function PortalStudentPage() {
         </Card>
       )}
     </>
+  );
+}
+
+function PortalCharts({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["portal-charts", id],
+    queryFn: () =>
+      api.get<{
+        attendance: { date: string; present: number; absent: number; late: number; excused: number }[] | null;
+        performance: { label: string; average: number; count: number }[] | null;
+      }>(`/portal/students/${id}/charts?days=90`),
+  });
+  if (q.isLoading) return <Skeleton className="h-64" />;
+  if (q.error) return <ErrorState error={q.error} />;
+  return (
+    <div className="grid gap-5 xl:grid-cols-2">
+      {q.data?.attendance ? (
+        <Card>
+          <CardBody>
+            <LineChart
+              title="Attendance history"
+              labels={q.data.attendance.map((d) => d.date.slice(5))}
+              series={[
+                { label: "Present", values: q.data.attendance.map((d) => d.present), color: "#16a34a" },
+                { label: "Absent", values: q.data.attendance.map((d) => d.absent), color: "#dc2626" },
+                { label: "Late", values: q.data.attendance.map((d) => d.late), color: "#f59e0b" },
+              ]}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+      {q.data?.performance ? (
+        <Card>
+          <CardBody>
+            <BarChart
+              title="Subject performance"
+              valueSuffix="%"
+              data={q.data.performance.map((d) => ({ label: d.label, value: d.average }))}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+    </div>
   );
 }
 

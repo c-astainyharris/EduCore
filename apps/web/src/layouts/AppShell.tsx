@@ -146,7 +146,7 @@ export function AppShell() {
           collapsed ? "w-20" : "w-72",
         )}
       >
-        <div className={cn("pb-6", collapsed ? "flex justify-center" : "px-2")}>
+        <div className={cn("mb-5 flex items-center border-b border-white/10 pb-5", collapsed ? "justify-center" : "justify-between px-2")}>
           {collapsed ? (
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-lg font-bold text-white">
               {initials(schoolName)}
@@ -154,25 +154,29 @@ export function AppShell() {
           ) : (
             <Logo light />
           )}
+          {!collapsed ? (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title={t("app.collapseMenu")}
+              aria-label={t("app.collapseMenu")}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white"
+            >
+              <PanelLeftClose className="h-5 w-5" aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title={t("app.expandMenu")}
+              aria-label={t("app.expandMenu")}
+              className="absolute left-1/2 top-16 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-lg border border-white/10 bg-brand-700 text-white shadow-sm hover:bg-white/10"
+            >
+              <PanelLeftOpen className="h-5 w-5" aria-hidden />
+            </button>
+          )}
         </div>
         <NavList groups={groups} collapsed={collapsed} activeTo={active?.item.to} />
-        <div className="mt-auto pt-6">
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            aria-label={collapsed ? t("app.expandMenu") : t("app.collapseMenu")}
-            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-5 w-5" aria-hidden />
-            ) : (
-              <>
-                <PanelLeftClose className="h-5 w-5" aria-hidden />
-                {t("app.collapseMenu")}
-              </>
-            )}
-          </button>
-        </div>
       </aside>
       <D.Root open={open} onOpenChange={setOpen}>
         <D.Portal>

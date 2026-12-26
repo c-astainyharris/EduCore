@@ -6,7 +6,6 @@ import {
   CalendarCheck,
   FileSpreadsheet,
   FileText,
-  History,
   ListChecks,
   Megaphone,
   ShieldCheck,
@@ -29,15 +28,6 @@ import { Money } from "@/components/ui/money";
 import { useToast } from "@/components/ui/toast";
 
 const word = (k: string) => (isWordKey(k) ? t(k) : k);
-
-interface AuditRow {
-  id: string;
-  at: string;
-  action: string;
-  targetType: string;
-  targetId: string | null;
-  selfApproved: boolean;
-}
 
 /** REP: a class or section list as Excel or CSV; the API logs every download. */
 function ClassListCard() {
@@ -252,68 +242,12 @@ function DataExportCard() {
   );
 }
 
-function ActivityCard() {
-  const q = useQuery({
-    queryKey: ["audit-logs"],
-    queryFn: () => api.get<{ data: AuditRow[] }>("/audit-logs?limit=50"),
-  });
-  return (
-    <Card>
-      <CardHeader
-        icon={<History className="h-5 w-5" aria-hidden />}
-        title={t("reports.activity")}
-        description={t("reports.activityHelp")}
-      />
-      {q.isLoading ? (
-        <Skeleton className="m-4 h-32" />
-      ) : q.error ? (
-        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-      ) : q.data!.data.length === 0 ? (
-        <EmptyState title={t("reports.empty")} />
-      ) : (
-        <DataTable
-          rows={q.data!.data}
-          rowKey={(r) => r.id}
-          columns={[
-            {
-              key: "when",
-              header: t("reports.colWhen"),
-              cell: (r) => new Date(r.at).toLocaleString(),
-            },
-            {
-              key: "action",
-              header: t("reports.colAction"),
-              cell: (r) => <span className="font-mono text-xs">{r.action}</span>,
-            },
-            {
-              key: "on",
-              header: t("reports.colOn"),
-              cell: (r) => `${r.targetType}${r.targetId ? ` · ${r.targetId.slice(0, 8)}` : ""}`,
-              hideOnMobile: true,
-            },
-            {
-              key: "flag",
-              header: "",
-              cell: (r) =>
-                r.selfApproved ? (
-                  <Badge variant="warning">{t("reports.selfApproved")}</Badge>
-                ) : null,
-              hideOnMobile: true,
-            },
-          ]}
-        />
-      )}
-    </Card>
-  );
-}
-
 export function ReportsPage() {
   const { can, me, feature } = useSession();
   const scope = widestScope(toPermissionSet(me), "student.read");
   const showClassList = scope === "all" || scope === "own";
   const showAttendance = feature("attendance") && can("attendance.mark");
   const showMoney = feature("fees") && (can("finance.read") || can("day.close"));
-  const showActivity = can("audit.read");
   const showExport = can("data.export");
   return (
     <>
@@ -337,7 +271,6 @@ export function ReportsPage() {
           />
         ) : null}
         {showExport ? <DataExportCard /> : null}
-        {showActivity ? <ActivityCard /> : null}
       </div>
     </>
   );

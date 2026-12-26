@@ -164,6 +164,315 @@ const CARDS: Record<string, { allowed: (ctx: RequestCtx) => boolean; load: Card 
 export const reportingRoutes: RouteDef[] = [
   route({
     method: "get",
+    path: "/dashboard/charts",
+    feature: "core",
+    permission: "dashboard.read",
+    query: z
+      .object({
+        days: z.coerce.number().int().min(7).max(365).optional().default(90),
+        yearId: uuid.optional(),
+        termId: uuid.optional(),
+        levelId: uuid.optional(),
+        classId: uuid.optional(),
+        sectionId: uuid.optional(),
+        subjectId: uuid.optional(),
+      })
+      .strict(),
+    summary: "Actual role-filtered chart datasets for the school dashboard",
+    handler: async (ctx, { query }) => {
+      const now = ctx.services.now();
+      const from = new Date(now);
+      from.setUTCDate(from.getUTCDate() - query.days);
+      const year = query.yearId
+        ? await ctx.tx.academicYears.findFirst({ where: { id: query.yearId } })
+        : await ctx.tx.academicYears.findFirst({ where: { status: "current" } });
+      const yearId = year?.id;
+
+      const sectionScopeIds = query.sectionId
+        ? [query.sectionId]
+        : query.classId
+          ? (await ctx.tx.sections.findMany({ where: { class_id: query.classId, archived_at: null }, select: { id: true } })).map((s) => s.id)
+          : null;
+
+      let ownSectionIds: string[] | null = null;
+      let ownSubjectIds: string[] | null = null;
+      if (hasPermission(ctx.perms, "attendance.mark", "own") || hasPermission(ctx.perms, "grades.enter", "own")) {
+        ownSectionIds = await teacherSectionIds(ctx.tx, ctx.membership!.id);
+        const assignments = await ctx.tx.teacherAssignments.findMany({
+          where: { membership_id: ctx.membership!.id, ...(yearId ? { year_id: yearId } : {}) },
+          select: { section_id: true, subject_id: true },
+        });
+        ownSectionIds = [...new Set([...ownSectionIds, ...assignments.map((a) => a.section_id)])];
+        ownSubjectIds = [...new Set(assignments.map((a) => a.subject_id).filter((id): id is string => !!id))];
+      }
+
+      const effectiveSectionIds =
+        ownSectionIds && ownSectionIds.length
+          ? sectionScopeIds
+            ? sectionScopeIds.filter((id) => ownSectionIds!.includes(id))
+            : ownSectionIds
+          : sectionScopeIds;
+
+      let enrollmentByLevel: { label: string; stage: string; count: number }[] | null = null;
+      let enrollmentTrend: { date: string; count: number }[] | null = null;
+      let admissionsTrend: { month: string; count: number }[] | null = null;
+      let transfers: { month: string; count: number }[] | null = null;
+      let registrationStatus: { status: string; count: number }[] | null = null;
+
+      if (hasPermission(ctx.perms, "student.read", "all") || hasPermission(ctx.perms, "student.read", "own")) {
+        const enrollmentWhere: Record<string, unknown> = {
+          ...(yearId ? { year_id: yearId } : {}),
+          status: "active",
+          ...(effectiveSectionIds ? { section_id: { in: effectiveSectionIds } } : {}),
+        };
+        const enrollments = await ctx.tx.enrollments.findMany({
+          where: enrollmentWhere,
+          select: { student_id: true, section_id: true, starts_on: true, ends_on: true },
+        });
+        const sections = await ctx.tx.sections.findMany({
+          where: { id: { in: [...new Set(enrollments.map((e) => e.section_id))] } },
+          select: { id: true, class_id: true },
+        });
+        const classes = await ctx.tx.classes.findMany({
+          where: { id: { in: [...new Set(sections.map((s) => s.class_id))] } },
+          select: { id: true, name: true, level_id: true },
+        });
+        const levels = await ctx.tx.levels.findMany({
+          where: { id: { in: [...new Set(classes.map((c) => c.level_id))] } },
+          select: { id: true, name: true, stage: true, sequence: true },
+          orderBy: { sequence: "asc" },
+        });
+        const levelCounts = new Map<string, number>();
+        for (const enrollment of enrollments) {
+          const section = sections.find((s) => s.id === enrollment.section_id);
+          const klass = section ? classes.find((c) => c.id === section.class_id) : undefined;
+          const level = klass ? levels.find((l) => l.id === klass.level_id) : undefined;
+          if (!level || (query.levelId && level.id !== query.levelId)) continue;
+          levelCounts.set(level.id, (levelCounts.get(level.id) ?? 0) + 1);
+        }
+        enrollmentByLevel = levels
+          .filter((l) => levelCounts.has(l.id))
+          .map((l) => ({ label: l.name, stage: l.stage, count: levelCounts.get(l.id) ?? 0 }));
+
+        const start = year?.starts_on ?? from;
+        const end = year?.ends_on && year.ends_on < now ? year.ends_on : now;
+        const points: { date: string; count: number }[] = [];
+        const cursor = new Date(start);
+        cursor.setUTCDate(1);
+        while (cursor <= end) {
+          const point = isoDay(cursor);
+          const count = enrollments.filter((e) => {
+            if (e.starts_on > cursor) return false;
+            if (e.ends_on && e.ends_on < cursor) return false;
+            return true;
+          }).length;
+          points.push({ date: point, count });
+          cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+        }
+        enrollmentTrend = points;
+
+        if (hasPermission(ctx.perms, "admission.manage") || hasPermission(ctx.perms, "student.write")) {
+          const admissions = await ctx.tx.admissions.findMany({
+            where: { created_at: { gte: from, lte: now } },
+            select: { status: true, created_at: true },
+          });
+          const monthMap = new Map<string, number>();
+          const statusMap = new Map<string, number>();
+          for (const a of admissions) {
+            const month = isoDay(a.created_at).slice(0, 7);
+            monthMap.set(month, (monthMap.get(month) ?? 0) + 1);
+            statusMap.set(a.status, (statusMap.get(a.status) ?? 0) + 1);
+          }
+          admissionsTrend = [...monthMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, count]) => ({ month, count }));
+          registrationStatus = [...statusMap.entries()].map(([status, count]) => ({ status, count }));
+          const transferRows = await ctx.tx.studentTransfersOut.findMany({
+            where: { left_on: { gte: new Date(`${from.toISOString().slice(0, 10)}T00:00:00Z`), lte: now } },
+            select: { left_on: true },
+          });
+          const transferMap = new Map<string, number>();
+          for (const r of transferRows) {
+            const month = isoDay(r.left_on).slice(0, 7);
+            transferMap.set(month, (transferMap.get(month) ?? 0) + 1);
+          }
+          transfers = [...transferMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, count]) => ({ month, count }));
+        }
+      }
+
+      let attendanceTrend: { date: string; present: number; absent: number; late: number; excused: number }[] | null = null;
+      if (hasPermission(ctx.perms, "attendance.mark", "all") || hasPermission(ctx.perms, "attendance.mark", "own")) {
+        const sessions = await ctx.tx.attendanceSessions.findMany({
+          where: {
+            date: { gte: new Date(`${from.toISOString().slice(0, 10)}T00:00:00Z`), lte: now },
+            ...(effectiveSectionIds ? { section_id: { in: effectiveSectionIds } } : {}),
+          },
+          select: { id: true, date: true },
+        });
+        const records = await ctx.tx.attendanceRecords.findMany({
+          where: { session_id: { in: sessions.map((s) => s.id) } },
+          select: { session_id: true, status: true },
+        });
+        const byDate = new Map<string, { present: number; absent: number; late: number; excused: number }>();
+        for (const session of sessions) {
+          const date = isoDay(session.date);
+          if (!byDate.has(date)) byDate.set(date, { present: 0, absent: 0, late: 0, excused: 0 });
+          for (const record of records.filter((r) => r.session_id === session.id)) {
+            const bucket = byDate.get(date)!;
+            if (record.status === "present") bucket.present++;
+            else if (record.status === "absent") bucket.absent++;
+            else if (record.status === "late") bucket.late++;
+            else if (record.status === "excused") bucket.excused++;
+          }
+        }
+        attendanceTrend = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, counts]) => ({ date, ...counts }));
+      }
+
+      let academicPerformance: { label: string; average: number; count: number }[] | null = null;
+      if (hasPermission(ctx.perms, "grades.release") || hasPermission(ctx.perms, "grades.enter", "own") || hasPermission(ctx.perms, "report.read")) {
+        let periodIds: string[] | undefined;
+        if (query.termId) {
+          const periods = await ctx.tx.markingPeriods.findMany({
+            where: { semester_id: query.termId },
+            select: { id: true },
+          });
+          periodIds = periods.map((p) => p.id);
+        }
+        const resultWhere: Record<string, unknown> = {
+          scope: "period",
+          ...(periodIds ? { scope_id: { in: periodIds } } : {}),
+          ...(query.subjectId ? { subject_id: query.subjectId } : {}),
+          ...(ownSubjectIds ? { subject_id: { in: ownSubjectIds } } : {}),
+        };
+        let studentFilter: string[] | undefined;
+        if (effectiveSectionIds) {
+          const enrollments = await ctx.tx.enrollments.findMany({
+            where: { ...(yearId ? { year_id: yearId } : {}), section_id: { in: effectiveSectionIds }, status: "active" },
+            select: { student_id: true },
+          });
+          studentFilter = [...new Set(enrollments.map((e) => e.student_id))];
+        }
+        if (studentFilter) resultWhere.student_id = { in: studentFilter };
+        const results = await ctx.tx.studentResults.findMany({
+          where: resultWhere,
+          select: { subject_id: true, display: true, value: true },
+        });
+        const subjects = await ctx.tx.subjects.findMany({
+          where: { id: { in: [...new Set(results.map((r) => r.subject_id))] } },
+          select: { id: true, name: true },
+        });
+        const performance = new Map<string, { sum: number; count: number }>();
+        for (const result of results) {
+          const score = result.display ?? (result.value ? Number(result.value) : null);
+          if (score === null) continue;
+          const subject = subjects.find((s) => s.id === result.subject_id);
+          const label = subject?.name ?? "Other";
+          const bucket = performance.get(label) ?? { sum: 0, count: 0 };
+          bucket.sum += score;
+          bucket.count++;
+          performance.set(label, bucket);
+        }
+        academicPerformance = [...performance.entries()]
+          .map(([label, value]) => ({ label, average: Math.round((value.sum / value.count) * 10) / 10, count: value.count }))
+          .sort((a, b) => b.average - a.average)
+          .slice(0, 12);
+      }
+
+      let finance: { currencies: { currency: string; billedMinor: number; collectedMinor: number; owedMinor: number }[]; monthly: { month: string; LRD: number; USD: number }[]; paymentStatus: { status: string; count: number }[] } | null = null;
+      if (hasPermission(ctx.perms, "finance.read")) {
+        const invoiceWhere: Record<string, unknown> = {
+          issued_on: { gte: new Date(`${from.toISOString().slice(0, 10)}T00:00:00Z`), lte: now },
+          ...(yearId ? { year_id: yearId } : {}),
+        };
+        const [invoices, payments] = await Promise.all([
+          ctx.tx.invoices.findMany({
+            where: invoiceWhere,
+            select: { currency: true, total_minor: true, balance_minor: true, issued_on: true, status: true },
+          }),
+          ctx.tx.payments.findMany({
+            where: {
+              received_on: { gte: new Date(`${from.toISOString().slice(0, 10)}T00:00:00Z`), lte: now },
+              status: { not: "reversed" },
+            },
+            select: { currency: true, amount_minor: true, received_on: true, status: true },
+          }),
+        ]);
+        const currencies = ["LRD", "USD"].map((currency) => {
+          const moneyInvoices = invoices.filter((i) => i.currency === currency);
+          const moneyPayments = payments.filter((p) => p.currency === currency);
+          return {
+            currency,
+            billedMinor: moneyInvoices.reduce((n, i) => n + Number(i.total_minor), 0),
+            collectedMinor: moneyPayments.reduce((n, p) => n + Number(p.amount_minor), 0),
+            owedMinor: moneyInvoices.reduce((n, i) => n + Number(i.balance_minor), 0),
+          };
+        }).filter((c) => c.billedMinor || c.collectedMinor || c.owedMinor);
+        const monthlyMap = new Map<string, { month: string; LRD: number; USD: number }>();
+        for (const payment of payments) {
+          const month = isoDay(payment.received_on).slice(0, 7);
+          const bucket = monthlyMap.get(month) ?? { month, LRD: 0, USD: 0 };
+          bucket[payment.currency] += Number(payment.amount_minor);
+          monthlyMap.set(month, bucket);
+        }
+        const statusMap = new Map<string, number>();
+        for (const payment of payments) statusMap.set(payment.status, (statusMap.get(payment.status) ?? 0) + 1);
+        finance = {
+          currencies,
+          monthly: [...monthlyMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value),
+          paymentStatus: [...statusMap.entries()].map(([status, count]) => ({ status, count })),
+        };
+      }
+
+      let staffDistribution: { label: string; count: number }[] | null = null;
+      if (hasPermission(ctx.perms, "user.manage")) {
+        const memberships = await ctx.tx.schoolMemberships.findMany({ where: { status: "active" }, select: { id: true } });
+        const links = await ctx.tx.membershipRoles.findMany({
+          where: { membership_id: { in: memberships.map((m) => m.id) } },
+          select: { membership_id: true, role_id: true },
+        });
+        const roles = await ctx.tx.roles.findMany({
+          where: { id: { in: [...new Set(links.map((l) => l.role_id))] } },
+          select: { id: true, name: true, code: true },
+        });
+        const counts = new Map<string, number>();
+        for (const link of links) {
+          const role = roles.find((r) => r.id === link.role_id);
+          if (!role) continue;
+          const label = role.name ?? role.code ?? "Other";
+          counts.set(label, (counts.get(label) ?? 0) + 1);
+        }
+        staffDistribution = [...counts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+      }
+
+      let gradesheetProgress: { status: string; count: number }[] | null = null;
+      if (hasPermission(ctx.perms, "grades.release") || hasPermission(ctx.perms, "grades.enter", "own")) {
+        const gradeWhere: Record<string, unknown> = hasPermission(ctx.perms, "grades.release")
+          ? {}
+          : { teacher_membership_id: ctx.membership!.id };
+        if (effectiveSectionIds) gradeWhere.section_id = { in: effectiveSectionIds };
+        if (query.subjectId) gradeWhere.subject_id = query.subjectId;
+        const rows = await ctx.tx.gradesheets.groupBy({ by: ["status"], where: gradeWhere, _count: { _all: true } });
+        gradesheetProgress = rows.map((r) => ({ status: r.status, count: r._count._all }));
+      }
+
+      return {
+        body: {
+          academicYear: year ? { id: year.id, name: year.name } : null,
+          enrollmentTrend,
+          enrollmentByLevel,
+          attendanceTrend,
+          academicPerformance,
+          finance,
+          feeCollectionTrend: finance?.monthly ?? null,
+          staffDistribution,
+          gradesheetProgress,
+          admissionsTrend,
+          registrationStatus,
+          transfers,
+        },
+      };
+    },
+  }),
+  route({
+    method: "get",
     path: "/dashboard/analytics",
     feature: "core",
     permission: "dashboard.read",
