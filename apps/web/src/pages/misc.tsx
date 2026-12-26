@@ -1,16 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone, ShieldCheck } from "lucide-react";
+import {
+  CalendarCheck,
+  FileSpreadsheet,
+  FileText,
+  History,
+  ListChecks,
+  Megaphone,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 import { t, isWordKey } from "@/words";
-import type { Currency } from "@educore/shared";
+import { widestScope, type Currency } from "@educore/shared";
 import { api, isApiError } from "@/services/api";
-import { useSession } from "@/services/session";
-import { NotReady, PageHeader } from "@/components/ui/page";
+import { toPermissionSet, useSession } from "@/services/session";
+import { downloadFrom } from "@/pages/attendanceReports";
+import { PageHeader } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { StatusBadge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/table";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -19,11 +29,202 @@ import { useToast } from "@/components/ui/toast";
 
 const word = (k: string) => (isWordKey(k) ? t(k) : k);
 
+interface AuditRow {
+  id: string;
+  at: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  selfApproved: boolean;
+}
+
+/** REP: a class or section list as Excel or CSV; the API logs every download. */
+function ClassListCard() {
+  const toast = useToast();
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState<"xlsx" | "csv" | null>(null);
+  const levels = useQuery({
+    queryKey: ["levels"],
+    queryFn: () => api.get<{ data: Level[] }>("/levels"),
+  });
+  const param = target.startsWith("c:")
+    ? `classId=${target.slice(2)}`
+    : target.startsWith("s:")
+      ? `sectionId=${target.slice(2)}`
+      : "";
+  const get = async (format: "xlsx" | "csv") => {
+    if (!param) return;
+    setBusy(format);
+    try {
+      await downloadFrom(`/api/v1/reports/class-list?${param}&format=${format}`, `class-list.${format}`);
+    } catch {
+      toast("danger", t("error.network"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader
+        icon={<ListChecks className="h-5 w-5" aria-hidden />}
+        title={t("reports.classList")}
+        description={t("reports.classListHelp")}
+      />
+      <CardBody className="flex flex-wrap items-end gap-3">
+        <div className="min-w-56 flex-1">
+          <Field label={t("reports.pickTarget")}>
+            {(p) => (
+              <Select {...p} value={target} onChange={(e) => setTarget(e.target.value)}>
+                <option value="">{t("reports.pickTarget")}</option>
+                {(levels.data?.data ?? []).map((l) =>
+                  l.classes.map((c) => (
+                    <optgroup key={c.id} label={c.name}>
+                      <option value={`c:${c.id}`}>
+                        {t("reports.wholeClass")}: {c.name}
+                      </option>
+                      {c.sections.map((s) => (
+                        <option key={s.id} value={`s:${s.id}`}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )),
+                )}
+              </Select>
+            )}
+          </Field>
+        </div>
+        <Button
+          variant="secondary"
+          disabled={!param}
+          loading={busy === "xlsx"}
+          icon={<FileSpreadsheet className="h-4 w-4" aria-hidden />}
+          onClick={() => void get("xlsx")}
+        >
+          {t("attRep.excel")}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={!param}
+          loading={busy === "csv"}
+          icon={<FileText className="h-4 w-4" aria-hidden />}
+          onClick={() => void get("csv")}
+        >
+          {t("attRep.csv")}
+        </Button>
+      </CardBody>
+    </Card>
+  );
+}
+
+function ReportLinkCard({
+  icon,
+  title,
+  help,
+  to,
+}: {
+  icon: ReactNode;
+  title: Parameters<typeof t>[0];
+  help: Parameters<typeof t>[0];
+  to: string;
+}) {
+  return (
+    <Card>
+      <CardHeader icon={icon} title={t(title)} description={t(help)} />
+      <CardBody>
+        <Button asChild variant="secondary">
+          <Link to={to}>{t("reports.open")}</Link>
+        </Button>
+      </CardBody>
+    </Card>
+  );
+}
+
+function ActivityCard() {
+  const q = useQuery({
+    queryKey: ["audit-logs"],
+    queryFn: () => api.get<{ data: AuditRow[] }>("/audit-logs?limit=50"),
+  });
+  return (
+    <Card>
+      <CardHeader
+        icon={<History className="h-5 w-5" aria-hidden />}
+        title={t("reports.activity")}
+        description={t("reports.activityHelp")}
+      />
+      {q.isLoading ? (
+        <Skeleton className="m-4 h-32" />
+      ) : q.error ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : q.data!.data.length === 0 ? (
+        <EmptyState title={t("reports.empty")} />
+      ) : (
+        <DataTable
+          rows={q.data!.data}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              key: "when",
+              header: t("reports.colWhen"),
+              cell: (r) => new Date(r.at).toLocaleString(),
+            },
+            {
+              key: "action",
+              header: t("reports.colAction"),
+              cell: (r) => <span className="font-mono text-xs">{r.action}</span>,
+            },
+            {
+              key: "on",
+              header: t("reports.colOn"),
+              cell: (r) => `${r.targetType}${r.targetId ? ` · ${r.targetId.slice(0, 8)}` : ""}`,
+              hideOnMobile: true,
+            },
+            {
+              key: "flag",
+              header: "",
+              cell: (r) =>
+                r.selfApproved ? (
+                  <Badge variant="warning">{t("reports.selfApproved")}</Badge>
+                ) : null,
+              hideOnMobile: true,
+            },
+          ]}
+        />
+      )}
+    </Card>
+  );
+}
+
 export function ReportsPage() {
+  const { can, me, feature } = useSession();
+  const scope = widestScope(toPermissionSet(me), "student.read");
+  const showClassList = scope === "all" || scope === "own";
+  const showAttendance = feature("attendance") && can("attendance.mark");
+  const showMoney = feature("fees") && (can("finance.read") || can("day.close"));
+  const showActivity = can("audit.read");
   return (
     <>
       <PageHeader title={t("nav.reports")} help={t("help.reports")} />
-      <NotReady requirementIds="REP-01 – REP-06" />
+      <div className="grid gap-5 lg:grid-cols-2">
+        {showClassList ? <ClassListCard /> : null}
+        {showAttendance ? (
+          <ReportLinkCard
+            icon={<CalendarCheck className="h-5 w-5" aria-hidden />}
+            title="reports.attendance"
+            help="reports.attendanceHelp"
+            to="/attendance/reports"
+          />
+        ) : null}
+        {showMoney ? (
+          <ReportLinkCard
+            icon={<Wallet className="h-5 w-5" aria-hidden />}
+            title="reports.money"
+            help="reports.moneyHelp"
+            to="/fees/reports"
+          />
+        ) : null}
+        {showActivity ? <ActivityCard /> : null}
+      </div>
     </>
   );
 }

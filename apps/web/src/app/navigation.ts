@@ -181,7 +181,7 @@ export const SCHOOL_NAV: NavGroup[] = [
         word: "nav.reports",
         to: "/reports",
         icon: Download,
-        anyOf: ["finance.read", "report.read", "audit.read"],
+        anyOf: ["finance.read", "report.read", "audit.read", "student.read"],
       },
     ],
   },

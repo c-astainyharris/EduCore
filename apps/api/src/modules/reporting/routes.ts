@@ -1,10 +1,12 @@
 // Overview cards (spec 13.2) and reports. Cards are filtered by permission and features.
-import { hasPermission, isUsable, totalsByCurrency } from "@educore/shared";
+import { hasPermission, isUsable, t, totalsByCurrency, uuid } from "@educore/shared";
+import { z } from "zod";
 import { countStatuses } from "@educore/calc";
 import { AppError } from "../../http/errors.js";
 import { isoDay } from "../../http/params.js";
 import { planned, route, type RequestCtx, type RouteDef } from "../../http/registry.js";
-import { teacherSectionIds } from "../students/routes.js";
+import { tableDownload, type Table } from "../../http/tableExport.js";
+import { sectionLabels, studentScope, teacherSectionIds } from "../students/routes.js";
 
 type Card = (ctx: RequestCtx) => Promise<unknown>;
 
@@ -139,6 +141,124 @@ export const reportingRoutes: RouteDef[] = [
       const card = CARDS[params.card ?? ""];
       if (!card || !card.allowed(ctx)) throw new AppError("NOT_FOUND");
       return { body: await card.load(ctx) };
+    },
+  }),
+  route({
+    method: "get",
+    path: "/reports/class-list",
+    feature: "core",
+    permission: "student.read",
+    query: z
+      .object({
+        sectionId: uuid.optional(),
+        classId: uuid.optional(),
+        format: z.enum(["json", "csv", "xlsx"]).default("json"),
+      })
+      .strict(),
+    summary:
+      "Class list of one section or a whole class: names, admission numbers, sex, primary guardian; Excel or CSV (REP)",
+    handler: async (ctx, { query }) => {
+      const access = await studentScope(ctx);
+      // The Finance Officer's billing view does not include a class list.
+      if (access.scope === "billing") throw new AppError("FORBIDDEN");
+      if (!!query.sectionId === !!query.classId)
+        throw new AppError("VALIDATION_FAILED", {
+          fields: { sectionId: "Choose a section or a class" },
+        });
+      const year = await ctx.tx.academicYears.findFirst({ where: { status: "current" } });
+      let sectionIds: string[];
+      let title: string;
+      if (query.sectionId) {
+        const s = await ctx.tx.sections.findFirst({
+          where: { id: query.sectionId, archived_at: null },
+        });
+        if (!s) throw new AppError("NOT_FOUND");
+        sectionIds = [s.id];
+        title = `Class list · ${(await sectionLabels(ctx.tx, [s.id])).get(s.id) ?? s.name}`;
+      } else {
+        const c = await ctx.tx.classes.findFirst({
+          where: { id: query.classId, archived_at: null },
+        });
+        if (!c) throw new AppError("NOT_FOUND");
+        const secs = await ctx.tx.sections.findMany({
+          where: { class_id: c.id, archived_at: null },
+          orderBy: { name: "asc" },
+        });
+        sectionIds = secs.map((s) => s.id);
+        title = `Class list · ${c.name}`;
+      }
+      // Teachers get only the sections assigned to them (T3).
+      if (access.scope === "own")
+        sectionIds = sectionIds.filter((id) => access.sectionIds!.includes(id));
+      const labels = await sectionLabels(ctx.tx, sectionIds);
+
+      const enr = year
+        ? await ctx.tx.enrollments.findMany({
+            where: { year_id: year.id, section_id: { in: sectionIds }, status: "active" },
+          })
+        : [];
+      const students = await ctx.tx.students.findMany({
+        where: { id: { in: [...new Set(enr.map((e) => e.student_id))] } },
+      });
+      const byId = new Map(students.map((s) => [s.id, s]));
+      const links = await ctx.tx.studentGuardians.findMany({
+        where: { student_id: { in: students.map((s) => s.id) }, revoked_at: null },
+      });
+      const guardians = await ctx.tx.guardians.findMany({
+        where: { id: { in: [...new Set(links.map((l) => l.guardian_id))] } },
+      });
+      const guardianById = new Map(guardians.map((g) => [g.id, g]));
+      // Primary and confirmed guardians first, so the contact shown is the right one.
+      const rank = (l: (typeof links)[number]) => (l.is_primary ? 2 : 0) + (l.verified_at ? 1 : 0);
+      const contact = new Map<string, { name: string; phone: string }>();
+      for (const l of [...links].sort((a, b) => rank(b) - rank(a))) {
+        if (contact.has(l.student_id)) continue;
+        const g = guardianById.get(l.guardian_id);
+        if (g) contact.set(l.student_id, { name: g.full_name, phone: g.phone });
+      }
+
+      const rows = [...enr]
+        .sort((a, b) => {
+          const sa = labels.get(a.section_id) ?? "";
+          const sb = labels.get(b.section_id) ?? "";
+          if (sa !== sb) return sa.localeCompare(sb);
+          const x = byId.get(a.student_id)!;
+          const y = byId.get(b.student_id)!;
+          return `${x.last_name} ${x.first_name}`.localeCompare(`${y.last_name} ${y.first_name}`);
+        })
+        .map((e, i) => {
+          const s = byId.get(e.student_id)!;
+          const c = contact.get(s.id);
+          return {
+            no: i + 1,
+            section: labels.get(e.section_id) ?? "",
+            admissionNumber: s.admission_number,
+            name: [s.first_name, s.middle_name, s.last_name].filter(Boolean).join(" "),
+            sex: s.sex === "female" ? t("form.sexFemale") : t("form.sexMale"),
+            guardian: c?.name ?? "",
+            phone: c?.phone ?? "",
+          };
+        });
+
+      if (query.format === "json")
+        return {
+          body: { data: { title, year: year?.name ?? null, count: rows.length, rows } },
+        };
+      const table: Table = {
+        title,
+        subtitle: [year?.name, t("reports.students", { n: rows.length })].filter(Boolean).join(" · "),
+        header: [
+          t("reports.colNo"),
+          t("reports.colAdmission"),
+          t("reports.colName"),
+          t("reports.colSex"),
+          t("reports.colGuardian"),
+          t("reports.colPhone"),
+        ],
+        rows: rows.map((r) => [r.no, r.admissionNumber, r.name, r.sex, r.guardian, r.phone]),
+      };
+      const slug = title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+      return tableDownload(ctx, table, query.format, "reports.class_list", slug || "class-list");
     },
   }),
   planned(
